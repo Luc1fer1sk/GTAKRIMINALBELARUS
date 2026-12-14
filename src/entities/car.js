@@ -282,16 +282,16 @@ export class Car {
     }
 
     // Дым и возгорание двигателя при сильном уроне
-    if (effects && this.damage >= 55) {
+    if (effects && this.damage >= 65) {
       const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
       const hoodX = this.x + fx * 1.45, hoodZ = this.z + fz * 1.45;
-      if (Math.random() < (this.damage >= 85 ? 0.85 : 0.35)) {
-        effects.emitSmoke(hoodX, this.y + 1.0, hoodZ, this.damage >= 80);
+      if (Math.random() < (this.damage >= 90 ? 0.85 : 0.35)) {
+        effects.emitSmoke(hoodX, this.y + 1.0, hoodZ, this.damage >= 85);
       }
-      if (this.damage >= 85) {
+      if (this.damage >= 90) {
         this.fireTimer += dt;
         if (Math.random() < 0.9) effects.emitFire(hoodX, this.y + 0.95, hoodZ, 1.15);
-        if (this.fireTimer >= 4.2) {
+        if (this.fireTimer >= 5.5) {
           this.exploded = true;
           this.sirenOn = false;
           this.vy = 5.5;
@@ -309,7 +309,8 @@ export class Car {
     let side = this.vx * rx + this.vz * rz;
 
     const topMult = this.type === 'police' ? 1.06 : this.type === 'fire' ? 0.72 : this.type === 'van' ? 0.82 : 1.0;
-    const maxSpeed = 51 * topMult * (1 - Math.min(0.45, this.damage * 0.004));
+    const dmgPenalty = this.damage > 60 ? Math.min(0.4, (this.damage - 60) * 0.01) : 0;
+    const maxSpeed = 51 * topMult * (1 - dmgPenalty);
     const MAX_REV = 12;
 
     const prevFwd = fwd;

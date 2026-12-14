@@ -138,13 +138,14 @@ async function main() {
   const showToast = (msg, sec = 3.0) => { toastText = msg; toastTimer = sec; };
 
   function handleCarExplosion(car) {
-    shake = 1.0;
     const p = activePos();
     const d = Math.hypot(p.x - car.x, p.z - car.z);
+    if (d < 35) shake = Math.max(shake, Math.min(1, (35 - d) / 25));
     if (d < 10) {
       player.hp = Math.max(0, player.hp - Math.round((10 - d) * 8));
     }
-    if (car === currentCar) {
+    const wasPlayerCar = (car === currentCar);
+    if (wasPlayerCar) {
       player.x = car.x + 2.2;
       player.z = car.z + 2.2;
       currentCar = null;
@@ -154,8 +155,11 @@ async function main() {
       const dn = Math.hypot(n.x - car.x, n.z - car.z);
       if (dn < 10) n.knockDown((n.x - car.x) * 2, (n.z - car.z) * 2);
     }
-    gameState.addWanted(1);
-    showToast('ВЗРЫВ ДВИГАТЕЛЯ! Вызывайте МЧС (3)!', 4);
+    // Звезда даётся только если взорвалась машина игрока или прямо рядом с ним
+    if (wasPlayerCar || d < 16) {
+      gameState.addWanted(1);
+      showToast('ВЗРЫВ ДВИГАТЕЛЯ! Вызывайте МЧС (3)!', 4);
+    }
   }
 
   function sendToGOVD(fine) {

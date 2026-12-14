@@ -222,8 +222,12 @@ export function resolveCollisions(cars, currentCar, npcs, player, onCrime, effec
         b.vx += jImp * invMassB * nx;
         b.vz += jImp * invMassB * nz;
         const impact = -velAlongNormal;
-        a.applyDamage(Math.round(impact * 1.1), effects);
-        b.applyDamage(Math.round(impact * 1.1), effects);
+        if (impact > 4.5) {
+          const multA = a === currentCar ? 1.0 : 0.35;
+          const multB = b === currentCar ? 1.0 : 0.35;
+          a.applyDamage(Math.round(impact * 1.1 * multA), effects);
+          b.applyDamage(Math.round(impact * 1.1 * multB), effects);
+        }
         if ((a === currentCar || b === currentCar) && impact > 5) {
           const cur = a === currentCar ? a : b;
           cur.crash = Math.max(cur.crash, impact);
