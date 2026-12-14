@@ -714,7 +714,14 @@ export function buildCity(map, index = null) {
 
   const flatMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.05 });
   const facadeTex = makeFacadeTexture();
-  const buildingMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: facadeTex, roughness: 0.72, metalness: 0.08 });
+  const buildingMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    map: facadeTex,
+    bumpMap: facadeTex,
+    bumpScale: 0.06,
+    roughness: 0.72,
+    metalness: 0.08,
+  });
   const waterMat = makeWaterMaterial();
 
   const ground = new Layer(flatMat, false, false);

@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { buildCity, GOVD_STATIONS } from './world/cityBuilder.js';
 import { CityIndex } from './world/cityIndex.js';
 import { Car } from './entities/car.js';
@@ -89,10 +93,18 @@ async function main() {
   scene.add(sun);
   scene.add(sun.target);
 
+  // Постобработка (Bloom на фарах/мигалках/огне + ACES OutputPass)
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.32, 0.55, 0.88);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+    composer.setSize(window.innerWidth, window.innerHeight);
   });
 
   // ---------- Город ----------
@@ -500,7 +512,7 @@ async function main() {
     sun.position.set(target.x - 120, 180, target.z + 90);
     sun.target.position.set(target.x, 0, target.z);
 
-    renderer.render(scene, camera);
+    composer.render();
 
     // HUD
     if (!paused || dialog.isOpen) {

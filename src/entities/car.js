@@ -134,65 +134,73 @@ export function makeCarModel(color, type = 'civil', hasDriver = true) {
   if (isTall) {
     const zF = isFire ? 2.74 : 2.34;
     const zR = isFire ? -2.74 : -2.32;
-    chassis.add(box(1.56, 0.62, 0.08, glassMat, 0, isFire ? 1.56 : 1.42, zF - 0.24, -0.35));
-    chassis.add(box(1.88, 0.48, 0.95, glassMat, 0, isFire ? 1.58 : 1.44, zF - 0.88));
-    chassis.add(box(0.32, 0.16, 0.08, lightMat, -0.64, 0.68, zF + 0.08));
-    chassis.add(box(0.32, 0.16, 0.08, lightMat, 0.64, 0.68, zF + 0.08));
-    const tailL = box(0.34, 0.16, 0.08, rearMat.clone(), -0.64, 0.70, zR - 0.06);
-    const tailR = box(0.34, 0.16, 0.08, rearMat.clone(), 0.64, 0.70, zR - 0.06);
+    // Вынесено чуть наружу (+0.04), чтобы не было z-fighting с кузовом
+    chassis.add(box(1.58, 0.56, 0.08, glassMat, 0, isFire ? 1.56 : 1.44, zF - 0.16, -0.35));
+    chassis.add(box(1.94, 0.46, 0.96, glassMat, 0, isFire ? 1.58 : 1.45, zF - 0.88));
+    chassis.add(box(0.32, 0.16, 0.08, lightMat, -0.64, 0.68, zF + 0.10));
+    chassis.add(box(0.32, 0.16, 0.08, lightMat, 0.64, 0.68, zF + 0.10));
+    const tailL = box(0.34, 0.16, 0.08, rearMat.clone(), -0.64, 0.70, zR - 0.08);
+    const tailR = box(0.34, 0.16, 0.08, rearMat.clone(), 0.64, 0.70, zR - 0.08);
     chassis.add(tailL, tailR);
     root.userData.tails = [tailL, tailR];
 
     if (type === 'ambulance') {
       const redMat = new THREE.MeshBasicMaterial({ color: 0xd32f2f });
-      chassis.add(box(1.90, 0.18, 4.4, redMat, 0, 0.92, -0.1));
-      for (const sx of [-0.95, 0.95]) {
+      chassis.add(box(1.96, 0.18, 4.4, redMat, 0, 0.92, -0.1));
+      for (const sx of [-0.99, 0.99]) {
         chassis.add(box(0.03, 0.48, 0.14, redMat, sx, 1.38, -0.5));
         chassis.add(box(0.03, 0.14, 0.48, redMat, sx, 1.38, -0.5));
       }
       const blueLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.16, 12), new THREE.MeshBasicMaterial({ color: 0x1e88e5 }));
-      blueLamp.position.set(0, 2.08, zF - 0.7);
+      blueLamp.position.set(0, 2.10, zF - 0.7);
       chassis.add(blueLamp);
       root.userData.sirens = [blueLamp];
     } else if (type === 'fire') {
       const whiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-      chassis.add(box(1.94, 0.20, 5.2, whiteMat, 0, 0.98, 0));
-      chassis.add(box(0.75, 0.12, 3.8, chromeMat, 0, 2.34, -0.45));
+      chassis.add(box(2.04, 0.20, 5.2, whiteMat, 0, 0.98, 0));
+      chassis.add(box(0.75, 0.12, 3.8, chromeMat, 0, 2.36, -0.45));
       const blueLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.18, 12), new THREE.MeshBasicMaterial({ color: 0x1e88e5 }));
-      blueLamp.position.set(0, 2.34, zF - 0.6);
+      blueLamp.position.set(0, 2.36, zF - 0.6);
       chassis.add(blueLamp);
       root.userData.sirens = [blueLamp];
     } else if (type === 'van') {
-      // Номер маршрута на жёлтой маршрутке
-      chassis.add(box(0.65, 0.18, 0.05, darkMat, 0, 1.78, zF - 0.35));
+      chassis.add(box(0.65, 0.18, 0.05, darkMat, 0, 1.80, zF - 0.30));
     }
   } else {
     const isSuv = type === 'suv';
-    const roofY = isSuv ? 1.30 : 1.15;
-    chassis.add(box(1.52, isSuv ? 0.48 : 0.42, isSuv ? 2.15 : 1.56, glassMat, 0, roofY, isSuv ? -0.45 : -0.22));
-    chassis.add(box(1.44, 0.50, 0.08, glassMat, 0, roofY - 0.01, 0.72, -0.62));
-    chassis.add(box(1.42, 0.48, 0.08, glassMat, 0, roofY - 0.01, isSuv ? -1.88 : -1.12, 0.65));
+    const roofY = isSuv ? 1.32 : 1.18;
+    // Стёкла вынесены чуть шире профиля, чтобы не мерцали (без z-fighting)
+    chassis.add(box(isSuv ? 1.84 : 1.72, isSuv ? 0.44 : 0.38, isSuv ? 2.10 : 1.50, glassMat, 0, roofY, isSuv ? -0.45 : -0.22));
+    chassis.add(box(1.48, 0.48, 0.08, glassMat, 0, roofY - 0.01, 0.72, -0.62));
+    chassis.add(box(1.44, 0.46, 0.08, glassMat, 0, roofY - 0.01, isSuv ? -1.88 : -1.12, 0.65));
 
-    for (const sx of [-0.90, 0.90]) chassis.add(box(0.18, 0.10, 0.12, darkMat, sx, 0.95, 0.55));
-    chassis.add(box(0.88, 0.22, 0.08, darkMat, 0, 0.58, 2.13));
-    chassis.add(box(0.52, 0.12, 0.04, plateMat, 0, 0.38, 2.18));
-    chassis.add(box(0.52, 0.12, 0.04, plateMat, 0, 0.38, -2.14));
-    chassis.add(box(0.32, 0.14, 0.08, lightMat, -0.60, 0.65, 2.12));
-    chassis.add(box(0.32, 0.14, 0.08, lightMat, 0.60, 0.65, 2.12));
-    const tailL = box(0.34, 0.14, 0.08, rearMat.clone(), -0.60, 0.67, -2.09);
-    const tailR = box(0.34, 0.14, 0.08, rearMat.clone(), 0.60, 0.67, -2.09);
+    // Дверные ручки и молдинги по бокам (чтобы читался профиль дверей!)
+    const sideX = isSuv ? 0.93 : 0.87;
+    for (const sx of [-sideX, sideX]) {
+      chassis.add(box(0.04, 0.05, 2.3, darkMat, sx, 0.56, 0));
+      chassis.add(box(0.04, 0.04, 0.14, darkMat, sx, 0.80, 0.25));
+      chassis.add(box(0.04, 0.04, 0.14, darkMat, sx, 0.80, -0.55));
+      chassis.add(box(0.18, 0.10, 0.12, darkMat, sx * 1.05, 0.96, 0.58));
+    }
+    chassis.add(box(0.88, 0.22, 0.08, darkMat, 0, 0.58, 2.15));
+    chassis.add(box(0.52, 0.12, 0.04, plateMat, 0, 0.38, 2.20));
+    chassis.add(box(0.52, 0.12, 0.04, plateMat, 0, 0.38, -2.16));
+    chassis.add(box(0.32, 0.14, 0.08, lightMat, -0.60, 0.65, 2.14));
+    chassis.add(box(0.32, 0.14, 0.08, lightMat, 0.60, 0.65, 2.14));
+    const tailL = box(0.34, 0.14, 0.08, rearMat.clone(), -0.60, 0.67, -2.11);
+    const tailR = box(0.34, 0.14, 0.08, rearMat.clone(), 0.60, 0.67, -2.11);
     chassis.add(tailL, tailR);
     root.userData.tails = [tailL, tailR];
 
     if (type === 'police') {
       const blueMat = new THREE.MeshBasicMaterial({ color: 0x1565c0 });
       chassis.add(box(1.76, 0.20, 3.7, blueMat, 0, 0.68, 0));
-      chassis.add(box(1.40, 0.04, 0.90, blueMat, 0, 1.50, 1.25));
-      const bar = box(1.10, 0.08, 0.26, darkMat, 0, 1.53, -0.20);
+      chassis.add(box(1.40, 0.04, 0.90, blueMat, 0, 1.52, 1.25));
+      const bar = box(1.10, 0.08, 0.26, darkMat, 0, 1.54, -0.20);
       const sBlue = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.13, 0.24), new THREE.MeshBasicMaterial({ color: 0x2979ff }));
-      sBlue.position.set(-0.28, 1.59, -0.20);
+      sBlue.position.set(-0.28, 1.60, -0.20);
       const sRed = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.13, 0.24), new THREE.MeshBasicMaterial({ color: 0xff1744 }));
-      sRed.position.set(0.28, 1.59, -0.20);
+      sRed.position.set(0.28, 1.60, -0.20);
       chassis.add(bar, sBlue, sRed);
       root.userData.sirens = [sBlue, sRed];
     }

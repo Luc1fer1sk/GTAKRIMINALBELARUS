@@ -84,16 +84,20 @@ export function updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, n
   for (const c of cars) {
     if (c === currentCar || !c.isTraffic) continue;
 
-    // Если машина трафика уехала дальше 700м — возвращаем на дорогу ближе к игроку
+    // Если машина трафика уехала дальше 700м — возвращаем на дорогу на безопасной дистанции (220..480м), не перед носом
     if (!c.dispatchTarget && !c.exploded && Math.hypot(c.x - targetPos.x, c.z - targetPos.z) > 700 && cachedGraph && cachedGraph.length) {
-      const node = cachedGraph[Math.floor(Math.random() * cachedGraph.length)];
-      if (Math.hypot(node.x - targetPos.x, node.z - targetPos.z) < 480) {
-        const edge = node.edges[0];
-        c.x = node.x; c.z = node.z;
-        c.vx = 0; c.vz = 0;
-        c.heading = Math.atan2(edge.to.x - node.x, edge.to.z - node.z);
-        c.routeNode = node;
-        c.routeTarget = edge.to;
+      for (let tries = 0; tries < 8; tries++) {
+        const node = cachedGraph[Math.floor(Math.random() * cachedGraph.length)];
+        const d = Math.hypot(node.x - targetPos.x, node.z - targetPos.z);
+        if (d > 220 && d < 480) {
+          const edge = node.edges[0];
+          c.x = node.x; c.z = node.z;
+          c.vx = 0; c.vz = 0;
+          c.heading = Math.atan2(edge.to.x - node.x, edge.to.z - node.z);
+          c.routeNode = node;
+          c.routeTarget = edge.to;
+          break;
+        }
       }
     }
 
