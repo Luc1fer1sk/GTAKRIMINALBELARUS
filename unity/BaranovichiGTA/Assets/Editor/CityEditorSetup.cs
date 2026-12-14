@@ -15,10 +15,11 @@ namespace BaranovichiGTA.Editor
 
             // Создаём или находим URP-материалы с Poly Haven PBR текстурами
             EnsureMaterialsFolder();
-            loader.groundMaterial = GetOrCreateLitMaterial("Mat_Grass", "Assets/Textures/grass_diff.jpg", null, new Vector2(800, 800));
+            loader.groundMaterial = GetOrCreateLitMaterial("Mat_Grass", "Assets/Textures/grass_diff.jpg", "Assets/Textures/grass_nor.jpg", new Vector2(800, 800));
             loader.roadMaterial = GetOrCreateLitMaterial("Mat_Asphalt", "Assets/Textures/asphalt_diff.jpg", "Assets/Textures/asphalt_nor.jpg", Vector2.one);
             loader.buildingMaterial = GetOrCreateLitMaterial("Mat_Plaster", "Assets/Textures/plaster_diff.jpg", "Assets/Textures/plaster_nor.jpg", Vector2.one);
             loader.brickMaterial = GetOrCreateLitMaterial("Mat_Brick", "Assets/Textures/brick_diff.jpg", "Assets/Textures/brick_nor.jpg", Vector2.one);
+            loader.roofMaterial = GetOrCreateLitMaterial("Mat_Roof", "Assets/Textures/roof_diff.jpg", "Assets/Textures/roof_nor.jpg", Vector2.one);
 
             // Создаём игрока (Данил Мельник)
             var playerGo = GameObject.Find("DanilMelnik");

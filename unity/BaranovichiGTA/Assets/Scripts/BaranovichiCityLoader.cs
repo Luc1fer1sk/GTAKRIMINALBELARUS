@@ -16,6 +16,7 @@ namespace BaranovichiGTA
         public Material roadMaterial;
         public Material buildingMaterial;
         public Material brickMaterial;
+        public Material roofMaterial;
         public Material waterMaterial;
         public Material greenMaterial;
 
@@ -64,12 +65,21 @@ namespace BaranovichiGTA
             CreateGround(sz[0], sz[1]);
 
             var buildings = root["buildings"].ToObject<List<float[]>>();
-            BuildBuildingsMesh(buildings);
+            // Разделяем частные дома (kind==0 -> кирпич) и многоэтажки (панель/штукатурка)
+            var brickList = new List<float[]>();
+            var panelList = new List<float[]>();
+            foreach (var b in buildings)
+            {
+                if (b.Length > 1 && Mathf.RoundToInt(b[1]) == 0) brickList.Add(b);
+                else panelList.Add(b);
+            }
+            BuildBuildingsMesh(panelList, buildingMaterial, "PanelBuildings");
+            BuildBuildingsMesh(brickList, brickMaterial != null ? brickMaterial : buildingMaterial, "BrickHouses");
 
             var roads = root["roads"].ToObject<List<float[]>>();
             BuildRoadsMesh(roads);
 
-            Debug.Log($"Барановичи загружены в Unity: {buildings.Count} зданий, {roads.Count} дорог.");
+            Debug.Log($"Барановичи загружены в Unity: {buildings.Count} зданий (кирпич + панель), {roads.Count} дорог.");
         }
 
         private void CreateGround(float w, float h)
@@ -81,10 +91,10 @@ namespace BaranovichiGTA
             if (groundMaterial != null) go.GetComponent<Renderer>().sharedMaterial = groundMaterial;
         }
 
-        private void BuildBuildingsMesh(List<float[]> buildings)
+        private void BuildBuildingsMesh(List<float[]> buildings, Material mat, string groupName)
         {
-            // Объединяем здания в чанки по ~3000 треугольников для 60+ FPS и MeshCollider
-            var parent = new GameObject("Buildings").transform;
+            // Объединяем здания в чанки и вешаем точный MeshCollider (чтобы коллайдер 100% совпадал со стеной и крышей)
+            var parent = new GameObject(groupName).transform;
             parent.parent = transform;
 
             var verts = new List<Vector3>();
@@ -101,10 +111,10 @@ namespace BaranovichiGTA
                 mesh.SetTriangles(tris, 0);
                 mesh.RecalculateNormals();
 
-                var go = new GameObject($"Buildings_Chunk_{chunkIdx++}");
+                var go = new GameObject($"{groupName}_Chunk_{chunkIdx++}");
                 go.transform.parent = parent;
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
-                go.AddComponent<MeshRenderer>().sharedMaterial = buildingMaterial != null ? buildingMaterial : new Material(Shader.Find("Universal Render Pipeline/Lit"));
+                go.AddComponent<MeshRenderer>().sharedMaterial = mat != null ? mat : new Material(Shader.Find("Universal Render Pipeline/Lit"));
                 go.AddComponent<MeshCollider>().sharedMesh = mesh;
 
                 verts.Clear(); uvs.Clear(); tris.Clear();
