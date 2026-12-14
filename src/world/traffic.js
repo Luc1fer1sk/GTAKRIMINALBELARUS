@@ -99,13 +99,23 @@ export function updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, n
   }
 }
 
-/** Упругие столкновения машина–машина и машина–NPC */
+/** Упругие столкновения машина–машина (только в радиусе 180м) и машина–NPC */
 export function resolveCollisions(cars, currentCar, npcs, player, onCrime) {
-  // Машина <-> Машина
+  const px = currentCar ? currentCar.x : player.x;
+  const pz = currentCar ? currentCar.z : player.z;
+  const nearCars = [];
   for (let i = 0; i < cars.length; i++) {
-    const a = cars[i];
-    for (let j = i + 1; j < cars.length; j++) {
-      const b = cars[j];
+    const c = cars[i];
+    if (c === currentCar || c.isTraffic || (Math.abs(c.x - px) < 180 && Math.abs(c.z - pz) < 180)) {
+      nearCars.push(c);
+    }
+  }
+
+  // Машина <-> Машина
+  for (let i = 0; i < nearCars.length; i++) {
+    const a = nearCars[i];
+    for (let j = i + 1; j < nearCars.length; j++) {
+      const b = nearCars[j];
       const dx = b.x - a.x, dz = b.z - a.z;
       const minD = a.radius + b.radius;
       const d2 = dx * dx + dz * dz;
@@ -142,7 +152,7 @@ export function resolveCollisions(cars, currentCar, npcs, player, onCrime) {
   }
 
   // Машина <-> NPC
-  for (const c of cars) {
+  for (const c of nearCars) {
     const spd = Math.hypot(c.vx, c.vz);
     if (spd < 1.5) continue;
     for (const n of npcs) {
@@ -159,7 +169,7 @@ export function resolveCollisions(cars, currentCar, npcs, player, onCrime) {
 
   // Машина <-> Пешеход-игрок
   if (!currentCar) {
-    for (const c of cars) {
+    for (const c of nearCars) {
       const dx = player.x - c.x, dz = player.z - c.z;
       const minD = c.radius + player.radius;
       if (dx * dx + dz * dz < minD * minD && Math.abs(c.y - player.y) < 2) {

@@ -80,8 +80,31 @@ function box(w, h, d, mat, x, y, z, rx = 0) {
 /**
  * type: 'civil' | 'police' | 'ambulance' | 'fire'
  */
+let cachedShadowTex = null;
+function makeCarShadow() {
+  if (!cachedShadowTex) {
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 64;
+    const g = c.getContext('2d');
+    const gr = g.createRadialGradient(32, 32, 6, 32, 32, 30);
+    gr.addColorStop(0, 'rgba(0,0,0,0.48)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 64, 64);
+    cachedShadowTex = new THREE.CanvasTexture(c);
+  }
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.5, 4.9),
+    new THREE.MeshBasicMaterial({ map: cachedShadowTex, transparent: true, depthWrite: false })
+  );
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = 0.04;
+  return m;
+}
+
 export function makeCarModel(color, type = 'civil') {
   const root = new THREE.Group();
+  root.add(makeCarShadow());
   const chassis = new THREE.Group(); // качается на подвеске!
   root.add(chassis);
 

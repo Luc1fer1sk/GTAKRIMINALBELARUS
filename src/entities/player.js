@@ -1,60 +1,184 @@
-// Гладкий 3D-персонаж (Данил Мельник) + универсальный конструктор людей для NPC
+// Детализированная анатомическая 3D-модель человека (уровень GTA SA / IV) с текстурами одежды и лица
 import * as THREE from 'three';
 
+const texCache = new Map();
+
 function makeFaceTexture(hairColor = '#6a5646', skinColor = '#e7b89c', beard = false) {
+  const key = `face_${hairColor}_${skinColor}_${beard}`;
+  if (texCache.has(key)) return texCache.get(key);
+
   const c = document.createElement('canvas');
-  c.width = 128; c.height = 128;
+  c.width = 256; c.height = 256;
   const g = c.getContext('2d');
+
+  // Кожа с мягким градиентом (скулы, тени)
   g.fillStyle = skinColor;
-  g.fillRect(0, 0, 128, 128);
-  // волосы сверху и виски
+  g.fillRect(0, 0, 256, 256);
+  const shade = g.createRadialGradient(128, 125, 30, 128, 125, 130);
+  shade.addColorStop(0, 'rgba(255,235,220,0.18)');
+  shade.addColorStop(1, 'rgba(120,70,50,0.22)');
+  g.fillStyle = shade;
+  g.fillRect(0, 0, 256, 256);
+
+  // Линия роста волос (короткий ёжик)
   g.fillStyle = hairColor;
-  g.fillRect(0, 0, 128, 28);
-  g.fillRect(0, 22, 14, 24);
-  g.fillRect(114, 22, 14, 24);
-  // брови
-  g.fillStyle = '#3d2e24';
-  g.fillRect(30, 46, 24, 5);
-  g.fillRect(74, 46, 24, 5);
-  // глаза
-  g.fillStyle = '#ffffff';
-  g.fillRect(34, 54, 18, 9);
-  g.fillRect(76, 54, 18, 9);
-  g.fillStyle = '#241e1a';
-  g.fillRect(40, 55, 8, 8);
-  g.fillRect(82, 55, 8, 8);
-  // нос
-  g.fillStyle = 'rgba(150,80,60,0.28)';
-  g.fillRect(59, 58, 10, 20);
-  // рот
-  g.fillStyle = '#a05e55';
-  g.fillRect(48, 90, 32, 6);
-  if (beard) {
-    g.fillStyle = 'rgba(60,45,35,0.35)';
-    g.fillRect(28, 92, 72, 30);
+  g.fillRect(0, 0, 256, 52);
+  g.fillRect(0, 44, 24, 46);
+  g.fillRect(232, 44, 24, 46);
+
+  // Реалистичные брови
+  g.fillStyle = '#382a20';
+  g.beginPath(); g.moveTo(58, 92); g.lineTo(108, 96); g.lineTo(106, 105); g.lineTo(56, 101); g.fill();
+  g.beginPath(); g.moveTo(198, 92); g.lineTo(148, 96); g.lineTo(150, 105); g.lineTo(200, 101); g.fill();
+
+  // Глаза с веками, радужкой и бликом
+  for (const ex of [82, 174]) {
+    g.fillStyle = 'rgba(90,50,40,0.25)';
+    g.beginPath(); g.ellipse(ex, 114, 21, 13, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#f8f8f8';
+    g.beginPath(); g.ellipse(ex, 114, 17, 9, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#3c4f65';
+    g.beginPath(); g.arc(ex, 114, 7.5, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#111';
+    g.beginPath(); g.arc(ex, 114, 4, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff';
+    g.beginPath(); g.arc(ex - 2, 111, 2, 0, Math.PI * 2); g.fill();
   }
+
+  // Тень под носом и скулами
+  g.fillStyle = 'rgba(130,75,55,0.24)';
+  g.fillRect(118, 120, 20, 34);
+  g.fillStyle = 'rgba(100,55,40,0.25)';
+  g.fillRect(114, 152, 28, 5);
+
+  // Губы
+  g.fillStyle = '#a8645c';
+  g.beginPath(); g.ellipse(128, 182, 24, 6, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(70,30,25,0.45)';
+  g.fillRect(104, 181, 48, 2);
+
+  if (beard) {
+    g.fillStyle = 'rgba(55,40,30,0.22)';
+    g.fillRect(46, 175, 164, 75);
+  }
+
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
+  texCache.set(key, t);
   return t;
 }
 
-function makeMat(color) {
-  return new THREE.MeshLambertMaterial({ color });
+function makeClothTexture(baseHex, role) {
+  const key = `cloth_${baseHex}_${role}`;
+  if (texCache.has(key)) return texCache.get(key);
+
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const g = c.getContext('2d');
+  const col = new THREE.Color(baseHex);
+  g.fillStyle = `#${col.getHexString()}`;
+  g.fillRect(0, 0, 256, 256);
+
+  // Текстура ткани + складки
+  for (let i = 0; i < 900; i++) {
+    g.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.045)';
+    g.fillRect((i * 73) % 256, (i * 41) % 256, 3, 2);
+  }
+  // Мягкие складки одежды
+  g.strokeStyle = 'rgba(0,0,0,0.12)';
+  g.lineWidth = 3;
+  for (let y = 40; y < 230; y += 45) {
+    g.beginPath();
+    g.moveTo(20, y);
+    g.quadraticCurveTo(128, y + 14, 236, y - 4);
+    g.stroke();
+  }
+
+  if (role === 'danil') {
+    // Карман-кенгуру и швы худи
+    g.fillStyle = 'rgba(0,0,0,0.14)';
+    g.fillRect(68, 155, 120, 62);
+    g.strokeStyle = 'rgba(255,255,255,0.16)';
+    g.lineWidth = 2;
+    g.strokeRect(70, 157, 116, 58);
+  } else if (role === 'police') {
+    // Погоны, карманы, планка с пуговицами
+    g.fillStyle = 'rgba(255,255,255,0.1)';
+    g.fillRect(124, 0, 8, 256);
+    g.fillStyle = '#ffd54f';
+    g.fillRect(126, 35, 4, 4);
+    g.fillRect(126, 85, 4, 4);
+    g.fillRect(126, 135, 4, 4);
+    g.strokeStyle = 'rgba(0,0,0,0.35)';
+    g.strokeRect(52, 72, 46, 52);
+    g.strokeRect(158, 72, 46, 52);
+  } else if (role === 'medic') {
+    // Медицинский халат + красный крест
+    g.strokeStyle = 'rgba(0,0,0,0.18)';
+    g.lineWidth = 3;
+    g.beginPath(); g.moveTo(128, 10); g.lineTo(128, 256); g.stroke();
+    g.fillStyle = '#d32f2f';
+    g.fillRect(164, 70, 10, 34);
+    g.fillRect(152, 82, 34, 10);
+  } else if (role === 'fire') {
+    // Светоотражающие полосы МЧС
+    g.fillStyle = '#fdd835';
+    g.fillRect(0, 135, 256, 16);
+    g.fillRect(0, 195, 256, 16);
+    g.fillStyle = '#eceff1';
+    g.fillRect(0, 139, 256, 8);
+    g.fillRect(0, 199, 256, 8);
+  }
+
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  texCache.set(key, t);
+  return t;
 }
 
-function cap(r, len, mat, x, y, z, rx = 0, rz = 0) {
-  const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 6, 12), mat);
-  m.position.set(x, y, z);
-  m.rotation.set(rx, 0, rz);
-  m.castShadow = true;
-  m.receiveShadow = true;
+// Анатомическая форма торса через LatheGeometry (грудь шире, талия уже, бёдра)
+let cachedTorsoGeo = null;
+function getTorsoGeo() {
+  if (cachedTorsoGeo) return cachedTorsoGeo;
+  const pts = [
+    new THREE.Vector2(0.01, -0.34),
+    new THREE.Vector2(0.165, -0.32), // бёдра
+    new THREE.Vector2(0.155, -0.14), // талия
+    new THREE.Vector2(0.195, 0.08),  // грудь
+    new THREE.Vector2(0.205, 0.22),  // плечи
+    new THREE.Vector2(0.11, 0.30),   // воротник
+    new THREE.Vector2(0.01, 0.31),
+  ];
+  const g = new THREE.LatheGeometry(pts, 14);
+  g.scale(1.18, 1.0, 0.72); // сплющиваем спереди-назад
+  g.computeVertexNormals();
+  cachedTorsoGeo = g;
+  return g;
+}
+
+// Контактная мягкая тень под ногами (без тяжёлых shadowMap!)
+let cachedShadowTex = null;
+function makeGroundShadow() {
+  if (!cachedShadowTex) {
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 64;
+    const g = c.getContext('2d');
+    const gr = g.createRadialGradient(32, 32, 4, 32, 32, 30);
+    gr.addColorStop(0, 'rgba(0,0,0,0.42)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 64, 64);
+    cachedShadowTex = new THREE.CanvasTexture(c);
+  }
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.95, 0.95),
+    new THREE.MeshBasicMaterial({ map: cachedShadowTex, transparent: true, depthWrite: false })
+  );
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = 0.03;
   return m;
 }
 
-/**
- * Универсальная гладкая модель человека:
- * role: 'danil' | 'police' | 'medic' | 'fire' | 'civil'
- */
 export function buildHumanMesh(opts = {}) {
   const {
     role = 'danil',
@@ -67,122 +191,148 @@ export function buildHumanMesh(opts = {}) {
   } = opts;
 
   const g = new THREE.Group();
-  const topMat = makeMat(topColor);
-  const topDarkMat = makeMat(new THREE.Color(topColor).multiplyScalar(0.82).getHex());
-  const pantsMat = makeMat(pantsColor);
-  const skinMat = makeMat(skinColor);
-  const hairMat = makeMat(hairColor);
-  const shoeMat = makeMat(0x202226);
+  g.add(makeGroundShadow());
 
-  // Гладкий торс (капсула + плечи)
+  const topMat = new THREE.MeshStandardMaterial({ map: makeClothTexture(topColor, role), roughness: 0.78 });
+  const topPlainMat = new THREE.MeshStandardMaterial({ color: topColor, roughness: 0.78 });
+  const topDarkMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(topColor).multiplyScalar(0.8).getHex(), roughness: 0.82 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.82 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.65 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.9 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x22252a, roughness: 0.65 });
+  const soleMat = new THREE.MeshStandardMaterial({ color: 0xe6e6e6, roughness: 0.8 });
+
+  // Торс (анатомический)
   const torso = new THREE.Group();
-  torso.add(cap(0.22, 0.44, topMat, 0, 1.18, 0));
-  const shoulders = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.36, 6, 12), topMat);
-  shoulders.rotation.z = Math.PI / 2;
-  shoulders.position.set(0, 1.41, 0);
-  shoulders.castShadow = true;
-  torso.add(shoulders);
+  const chest = new THREE.Mesh(getTorsoGeo(), topMat);
+  chest.position.set(0, 1.18, 0);
+  torso.add(chest);
+
+  // Плечевой пояс
+  const shoulderBar = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.34, 6, 10), topPlainMat);
+  shoulderBar.rotation.z = Math.PI / 2;
+  shoulderBar.position.set(0, 1.41, 0);
+  torso.add(shoulderBar);
 
   if (role === 'danil') {
-    // Карман-кенгуру и шнурки худи + сложенный капюшон
-    torso.add(cap(0.06, 0.24, topDarkMat, 0, 1.00, 0.19, 0, Math.PI / 2));
-    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), topDarkMat);
-    hood.scale.set(1.2, 0.65, 0.9);
-    hood.position.set(0, 1.51, -0.15);
+    // Сложенный капюшон + шнурки
+    const hood = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.055, 8, 14, Math.PI * 1.25), topDarkMat);
+    hood.rotation.set(Math.PI / 2 + 0.35, 0, Math.PI * 0.88);
+    hood.position.set(0, 1.48, -0.05);
     torso.add(hood);
-    const laceMat = makeMat(0xd5dad2);
-    torso.add(cap(0.012, 0.15, laceMat, -0.06, 1.38, 0.21));
-    torso.add(cap(0.012, 0.15, laceMat, 0.06, 1.38, 0.21));
+    const laceMat = new THREE.MeshLambertMaterial({ color: 0xd8ddd5 });
+    for (const sx of [-0.055, 0.055]) {
+      const l = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.16, 6), laceMat);
+      l.position.set(sx, 1.36, 0.17);
+      torso.add(l);
+    }
   } else if (role === 'police') {
-    // Ремень и погоны милиции
-    torso.add(cap(0.225, 0.02, makeMat(0x111111), 0, 0.95, 0));
-    const badge = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.03, 10), makeMat(0xffd54f));
-    badge.rotation.x = Math.PI / 2;
-    badge.position.set(0.10, 1.32, 0.22);
-    torso.add(badge);
-  } else if (role === 'medic') {
-    // Красный крест на груди/спине
-    const redMat = makeMat(0xd32f2f);
-    torso.add(cap(0.025, 0.12, redMat, 0, 1.25, 0.22));
-    torso.add(cap(0.025, 0.12, redMat, 0, 1.25, 0.22, 0, Math.PI / 2));
-  } else if (role === 'fire') {
-    // Светоотражающие полосы МЧС
-    const stripeMat = makeMat(0xffeb3b);
-    torso.add(cap(0.225, 0.03, stripeMat, 0, 1.08, 0));
-    torso.add(cap(0.225, 0.03, stripeMat, 0, 1.26, 0));
+    // Ремень с бляхой
+    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.05, 14), new THREE.MeshLambertMaterial({ color: 0x151515 }));
+    belt.scale.set(1.15, 1, 0.75);
+    belt.position.set(0, 0.92, 0);
+    torso.add(belt);
   }
 
   if (hasBackpack) {
-    const bagMat = makeMat(0x485c70);
-    torso.add(cap(0.15, 0.24, bagMat, -0.03, 1.20, -0.24));
-    torso.add(cap(0.03, 0.32, bagMat, -0.18, 1.24, 0, 0.15));
+    const bagMat = new THREE.MeshStandardMaterial({ color: 0x455a70, roughness: 0.8 });
+    const bag = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.22, 6, 10), bagMat);
+    bag.scale.set(1.15, 1, 0.65);
+    bag.position.set(-0.03, 1.20, -0.20);
+    torso.add(bag);
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.38, 0.28), bagMat);
+    strap.position.set(-0.17, 1.24, -0.02);
+    torso.add(strap);
   }
   g.add(torso);
 
-  // Голова (гладкая сфера + лицо на передней полусфере)
+  // Голова (анатомический овал + 3D-нос + уши + волосы)
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 1.72, 0);
-  const faceMat = new THREE.MeshLambertMaterial({ map: makeFaceTexture(hairColor, skinColor) });
-  const headSphere = new THREE.Mesh(new THREE.SphereGeometry(0.165, 16, 14), [faceMat]);
-  headSphere.scale.set(0.92, 1.08, 0.96);
-  // Поворачиваем UV сферы, чтобы лицо смотрело в +Z
-  headSphere.rotation.y = -Math.PI / 2;
-  headSphere.castShadow = true;
-  headGroup.add(headSphere);
-  headGroup.add(cap(0.075, 0.08, skinMat, 0, -0.16, 0)); // шея
+  headGroup.position.set(0, 1.70, 0);
+  const faceMat = new THREE.MeshStandardMaterial({ map: makeFaceTexture(hairColor, skinColor), roughness: 0.65 });
+  const headGeo = new THREE.SphereGeometry(0.155, 18, 14);
+  const headMesh = new THREE.Mesh(headGeo, faceMat);
+  headMesh.scale.set(0.88, 1.08, 0.95);
+  headMesh.rotation.y = -Math.PI / 2;
+  headGroup.add(headMesh);
 
-  // Головные уборы для служб
+  // 3D нос и уши (убирают «кукольность» лица!)
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.06, 6), skinMat);
+  nose.rotation.x = Math.PI / 2.2;
+  nose.position.set(0, -0.01, 0.15);
+  headGroup.add(nose);
+  for (const sx of [-0.135, 0.135]) {
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8), skinMat);
+    ear.scale.set(0.45, 1.1, 0.7);
+    ear.position.set(sx, -0.01, -0.01);
+    headGroup.add(ear);
+  }
+  // Шея
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.08, 0.14, 10), skinMat);
+  neck.position.set(0, -0.15, 0);
+  headGroup.add(neck);
+
   if (role === 'police') {
-    const capMat = makeMat(0x162447);
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.16, 0.10, 14), capMat);
-    crown.position.set(0, 0.14, 0.01);
-    const visor = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.02, 12, 1, false, -Math.PI / 3, (Math.PI * 2) / 3), makeMat(0x111111));
-    visor.position.set(0, 0.08, 0.05);
-    const cockade = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8), makeMat(0xffd54f));
-    cockade.position.set(0, 0.13, 0.17);
+    const capMat = new THREE.MeshStandardMaterial({ color: 0x162447, roughness: 0.7 });
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.145, 0.09, 14), capMat);
+    crown.position.set(0, 0.13, 0.01);
+    const visor = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.018, 12, 1, false, -Math.PI / 3, (Math.PI * 2) / 3), new THREE.MeshLambertMaterial({ color: 0x111111 }));
+    visor.position.set(0, 0.075, 0.05);
+    const cockade = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), new THREE.MeshLambertMaterial({ color: 0xffd54f }));
+    cockade.position.set(0, 0.12, 0.16);
     headGroup.add(crown, visor, cockade);
   } else if (role === 'fire') {
-    // Пожарный шлем
-    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.185, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), makeMat(0xfbc02d));
+    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.175, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), new THREE.MeshStandardMaterial({ color: 0xfbc02d, roughness: 0.35 }));
     helm.position.set(0, 0.04, 0);
     headGroup.add(helm);
   } else if (role === 'medic') {
-    const capMed = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.16, 0.09, 12), makeMat(0xfafafa));
-    capMed.position.set(0, 0.13, 0);
+    const capMed = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.15, 0.08, 12), new THREE.MeshLambertMaterial({ color: 0xfafafa }));
+    capMed.position.set(0, 0.125, 0);
     headGroup.add(capMed);
   } else {
-    // Волосы-сфера сверху (для Данила короткий ёжик)
-    const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.168, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.48), hairMat);
-    hairCap.scale.set(0.93, 1.05, 0.97);
+    const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.158, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.46), hairMat);
+    hairCap.scale.set(0.89, 1.05, 0.96);
     hairCap.position.set(0, 0.02, -0.01);
     headGroup.add(hairCap);
   }
   g.add(headGroup);
 
-  // Ноги (гладкие капсулы + кроссовки)
+  // Ноги: бедро (конус) + голень (конус) + кроссовки с подошвой
   function makeLeg(side) {
     const leg = new THREE.Group();
-    leg.position.set(side * 0.13, 0.85, 0);
-    leg.add(cap(0.09, 0.56, pantsMat, 0, -0.35, 0));
-    leg.add(cap(0.065, 0.14, shoeMat, 0, -0.78, 0.05, Math.PI / 2));
+    leg.position.set(side * 0.115, 0.86, 0);
+    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.074, 0.38, 10), pantsMat);
+    thigh.position.set(0, -0.19, 0);
+    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.056, 0.38, 10), pantsMat);
+    shin.position.set(0, -0.55, 0);
+    const shoe = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.13, 5, 8), shoeMat);
+    shoe.rotation.x = Math.PI / 2;
+    shoe.position.set(0, -0.78, 0.045);
+    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.025, 0.23), soleMat);
+    sole.position.set(0, -0.83, 0.045);
+    leg.add(thigh, shin, shoe, sole);
     return leg;
   }
   const legL = makeLeg(1);
   const legR = makeLeg(-1);
   g.add(legL, legR);
 
-  // Руки (гладкие капсулы + часы)
+  // Руки: плечо + предплечье + кисть + часы
   function makeArm(side) {
     const arm = new THREE.Group();
-    arm.position.set(side * 0.30, 1.42, 0);
-    arm.add(cap(0.065, 0.44, topMat, 0, -0.27, 0));
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 10), skinMat);
-    hand.position.set(0, -0.56, 0);
-    hand.castShadow = true;
-    arm.add(hand);
+    arm.position.set(side * 0.27, 1.40, 0);
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.056, 0.27, 10), topPlainMat);
+    upper.position.set(0, -0.14, 0);
+    const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.044, 0.26, 10), topPlainMat);
+    lower.position.set(0, -0.39, 0.02);
+    lower.rotation.x = -0.12;
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), skinMat);
+    hand.scale.set(0.85, 1.15, 0.75);
+    hand.position.set(0, -0.54, 0.04);
+    arm.add(upper, lower, hand);
     if (hasWatch && side === 1) {
-      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.045, 12), makeMat(0x181818));
-      w.position.set(0, -0.49, 0);
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.04, 12), new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.3, metalness: 0.5 }));
+      w.position.set(0, -0.48, 0.03);
       arm.add(w);
     }
     return arm;
@@ -199,7 +349,7 @@ export function buildDanilMesh() {
   return buildHumanMesh({
     role: 'danil',
     topColor: 0x5d6458,
-    pantsColor: 0x5d6458,
+    pantsColor: 0x555c50,
     hairColor: '#6a5646',
     skinColor: '#e7b89c',
     hasBackpack: true,
@@ -218,7 +368,7 @@ export class Player {
     this.radius = 0.42;
     this.grounded = true;
     this.hp = 100;
-    this.money = 120; // BYN
+    this.money = 120;
     this.sync(0);
   }
 
@@ -248,7 +398,6 @@ export class Player {
       this.vz *= Math.max(0, 1 - dt * 12);
     }
 
-    // Прыжок
     if (input.jump && this.grounded) {
       this.vy = 6.2;
       this.grounded = false;
@@ -257,7 +406,6 @@ export class Player {
     this.x += this.vx * dt;
     this.z += this.vz * dt;
 
-    // Гравитация и высота мостов
     const floorY = index.groundHeight(this.x, this.z);
     if (!this.grounded || this.y > floorY + 0.05) {
       this.vy -= 18 * dt;

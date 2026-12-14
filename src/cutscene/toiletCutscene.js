@@ -52,6 +52,23 @@ function createAudio() {
         o.start();
         o.stop(ctx.currentTime + 0.5);
       },
+      splash() {
+        // Звук всплеска воды в унитазе
+        const buf = ctx.createBuffer(1, ctx.sampleRate * 0.45, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < data.length; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.14));
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const filt = ctx.createBiquadFilter();
+        filt.type = 'bandpass';
+        filt.frequency.setValueAtTime(650, ctx.currentTime);
+        const g = ctx.createGain();
+        g.gain.value = 0.65;
+        src.connect(filt).connect(g).connect(ctx.destination);
+        src.start();
+      },
       slip() {
         const o = ctx.createOscillator();
         const g = ctx.createGain();
@@ -117,28 +134,30 @@ export function playToiletCutscene(renderer, onFinish) {
   lampTube.position.set(0, 3.24, 0.2);
   scene.add(lampTube);
 
-  // Унитаз и кабинка в глубине (-z)
+  // Унитаз и кабинка в глубине (-z), крышка открыта!
   const porc = new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.2 });
   const toilet = new THREE.Group();
-  const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.17, 0.44, 14), porc);
-  bowl.position.set(0, 0.22, 0); bowl.castShadow = true;
-  const seat = new THREE.Mesh(new THREE.TorusGeometry(0.20, 0.045, 8, 16), porc);
-  seat.rotation.x = Math.PI / 2; seat.position.set(0, 0.45, 0.02);
-  const tank = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.48, 0.22), porc);
-  tank.position.set(0, 0.68, -0.22); tank.castShadow = true;
-  toilet.add(bowl, seat, tank);
-  toilet.position.set(0, 0, -2.45);
+  const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.20, 0.46, 16), porc);
+  bowl.position.set(0, 0.23, 0); bowl.castShadow = true;
+  const bowlWater = new THREE.Mesh(new THREE.CircleGeometry(0.24, 16), new THREE.MeshBasicMaterial({ color: 0x4fc3f7 }));
+  bowlWater.rotation.x = -Math.PI / 2; bowlWater.position.set(0, 0.42, 0);
+  const seat = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.05, 8, 18), porc);
+  seat.rotation.x = Math.PI / 2; seat.position.set(0, 0.47, 0.01);
+  const tank = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.52, 0.22), porc);
+  tank.position.set(0, 0.72, -0.28); tank.castShadow = true;
+  toilet.add(bowl, bowlWater, seat, tank);
+  toilet.position.set(0, 0, -2.42);
   scene.add(toilet);
 
   // Перегородки кабинки
   const stallMat = new THREE.MeshLambertMaterial({ color: 0x9aa39e });
-  const pL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 2.1, 1.5), stallMat);
-  pL.position.set(-0.95, 1.05, -2.25);
-  const pR = new THREE.Mesh(new THREE.BoxGeometry(0.07, 2.1, 1.5), stallMat);
-  pR.position.set(0.95, 1.05, -2.25);
-  const door = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.0, 0.06), stallMat);
-  door.position.set(-0.55, 1.05, -1.15);
-  door.rotation.y = 0.75; // приоткрыта
+  const pL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 2.1, 1.8), stallMat);
+  pL.position.set(-0.98, 1.05, -2.15);
+  const pR = new THREE.Mesh(new THREE.BoxGeometry(0.07, 2.1, 1.8), stallMat);
+  pR.position.set(0.98, 1.05, -2.15);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.0, 0.06), stallMat);
+  door.position.set(-0.62, 1.05, -0.95);
+  door.rotation.y = 1.05; // открыта настежь
   scene.add(pL, pR, door);
 
   // Раковина слева
@@ -148,20 +167,31 @@ export function playToiletCutscene(renderer, onFinish) {
   mirror.position.set(-2.27, 1.6, 0.4);
   scene.add(sink, mirror);
 
-  // Коварная большая лужа на полу!
+  // Коварная лужа прямо перед унитазом!
   const puddle = new THREE.Mesh(
     new THREE.CircleGeometry(0.85, 24),
     new THREE.MeshStandardMaterial({ color: 0x73a9b8, roughness: 0.05, metalness: 0.75, transparent: true, opacity: 0.78 })
   );
   puddle.rotation.x = -Math.PI / 2;
-  puddle.scale.set(1.25, 0.9, 1);
-  puddle.position.set(0.05, 0.015, -0.35);
+  puddle.scale.set(1.2, 0.9, 1);
+  puddle.position.set(0.0, 0.015, -1.45);
   scene.add(puddle);
+
+  // 3D-брызги воды из унитаза
+  const drops = [];
+  const dropGeo = new THREE.SphereGeometry(0.04, 6, 6);
+  const dropMat = new THREE.MeshBasicMaterial({ color: 0x81d4fa });
+  for (let i = 0; i < 22; i++) {
+    const m = new THREE.Mesh(dropGeo, dropMat);
+    m.visible = false;
+    scene.add(m);
+    drops.push({ m, vx: 0, vy: 0, vz: 0 });
+  }
 
   // Данил Мельник!
   const danil = buildDanilMesh();
-  danil.rotation.y = Math.PI; // идёт вглубь комнаты (к -z)
-  danil.position.set(0, 0, 1.6);
+  danil.rotation.y = Math.PI; // смотрит вперёд на унитаз (-z)
+  danil.position.set(0, 0, 1.3);
   scene.add(danil);
 
   // Элементы UI
@@ -222,76 +252,92 @@ export function playToiletCutscene(renderer, onFinish) {
     const { legL, legR, armL, armR, head } = danil.userData;
 
     if (t < 2.6) {
-      // Фаза 1: Данил уверенно идёт по туалету
-      sub.textContent = t < 1.4
+      // Фаза 1: Данил идёт в кабинку к унитазу
+      sub.textContent = t < 1.3
         ? 'Барановичи. 10:47 утра...'
-        : 'Данил Мельник зашёл в туалет. Пол ещё не высох...';
+        : 'Данил Мельник зашёл в кабинку. Перед унитазом была лужа...';
       const p = t / 2.6;
-      danil.position.z = 1.6 - p * 1.65;
+      danil.position.z = 1.3 - p * 2.6; // доходит до z = -1.3
       const walk = Math.sin(t * 7.5) * 0.55;
       legL.rotation.x = walk; legR.rotation.x = -walk;
       armL.rotation.x = -walk; armR.rotation.x = walk;
 
-      camera.position.set(1.15 - p * 0.35, 1.55, 2.3 - p * 1.1);
-      camera.lookAt(0, 1.25, danil.position.z);
+      camera.position.set(1.05 - p * 0.2, 1.55, 2.0 - p * 2.2);
+      camera.lookAt(0, 1.15, danil.position.z - 0.5);
     } else if (t < 3.8) {
-      // Фаза 2: Нога наступает на лужу!
+      // Фаза 2: Нога соскальзывает вперёд прямо на луже перед унитазом!
       if (!slipped) {
         slipped = true;
         audio.slip();
         audio.bassDrop();
       }
-      sub.textContent = 'ТВОЮ Ж МАТЬ!..';
+      sub.textContent = 'ТВОЮ Ж МАТЬ!.. ТОЛЬКО НЕ ТУДА!..';
       const p = (t - 2.6) / 1.2;
-      danil.position.z = -0.05 - p * 0.2;
-      danil.position.y = p * 0.18;
-      danil.rotation.x = p * 0.32; // начинает валиться назад!
-      legR.rotation.x = -p * 1.1; // правая нога улетает вперёд
-      armL.rotation.z = p * 1.3;
-      armR.rotation.z = -p * 1.3;
+      danil.position.z = -1.3 - p * 0.35;
+      danil.position.y = p * 0.25;
+      danil.rotation.x = -p * 0.45; // заваливается ВПЕРЁД (к -z, прямо в унитаз!)
+      legR.rotation.x = p * 0.9;
+      armL.rotation.x = -p * 1.4;
+      armR.rotation.x = -p * 1.4;
 
-      camera.position.set(1.25, 0.55 + p * 0.4, -0.9);
-      camera.lookAt(0, 0.65, danil.position.z);
-    } else if (t < 7.6) {
-      // Фаза 3: ДРАМАТИЧЕСКИЙ SLOW-MOTION ОБЛЁТ!
+      camera.position.set(0.85, 0.75, -2.1);
+      camera.lookAt(0, 0.85, danil.position.z);
+    } else if (t < 7.4) {
+      // Фаза 3: ДРАМАТИЧЕСКИЙ SLOW-MOTION ПОЛЁТ ГОЛОВОЙ В УНИТАЗ!
       sub.textContent = 'В этот момент жизнь пронеслась перед глазами...';
-      const p = (t - 3.8) / 3.8;
+      const p = (t - 3.8) / 3.6;
       const ease = 1 - Math.pow(1 - p, 2);
-      danil.position.y = 0.18 + Math.sin(p * Math.PI) * 0.55 - p * 0.05;
-      danil.position.z = -0.25 - p * 0.15;
-      danil.rotation.x = 0.32 + ease * (Math.PI / 2 - 0.18); // падает на спину (вперёд по локальной оси, назад по миру)
-      legL.rotation.x = -0.5 - Math.sin(p * 3) * 0.2;
-      legR.rotation.x = -1.1 + p * 0.4;
-      armL.rotation.z = 1.3 + Math.sin(p * 4) * 0.25;
-      armR.rotation.z = -1.3 - Math.sin(p * 4) * 0.25;
-      head.rotation.x = -0.35;
+      // Летит дугой прямо головой в точку (-2.38, 0.42)
+      danil.position.y = 0.25 + Math.sin(p * Math.PI * 0.85) * 0.65 + p * 0.85;
+      danil.position.z = -1.65 - ease * 0.45;
+      danil.rotation.x = -0.45 - ease * 2.15; // переворот головой вниз (-PI * 0.83)
+      legL.rotation.x = 0.25;
+      legR.rotation.x = -0.25;
+      armL.rotation.x = -1.6;
+      armR.rotation.x = -1.6;
 
-      // Камера драматично облетает падающего Данила
-      const ang = -0.8 + p * 2.5;
-      camera.position.set(Math.sin(ang) * 1.9, 1.35 - p * 0.55, danil.position.z + Math.cos(ang) * 1.9);
-      camera.lookAt(0, 0.75 - p * 0.35, danil.position.z);
+      // Камера драматично облетает сбоку-снизу
+      const ang = 0.8 - p * 2.1;
+      camera.position.set(Math.sin(ang) * 1.65, 0.9 + p * 0.45, -2.0 + Math.cos(ang) * 1.45);
+      camera.lookAt(0, 0.8, -2.25);
     } else if (t < 11.2) {
-      // Фаза 4: Глухой удар и «ПОДСКОЛЬЗНУЛСЯ»
+      // Фаза 4: ВСПЛЕСК! Голова в унитазе, ноги торчат вверх!
       if (!thudded) {
         thudded = true;
         audio.thud();
+        audio.splash();
+        title.textContent = 'ПОТРАЧЕНО В УНИТАЗЕ';
         title.classList.remove('hidden');
         titleSub.classList.remove('hidden');
+        for (const d of drops) {
+          d.m.visible = true;
+          d.m.position.set(0, 0.55, -2.42);
+          d.vx = (Math.random() - 0.5) * 2.4;
+          d.vy = 2.0 + Math.random() * 2.4;
+          d.vz = (Math.random() - 0.5) * 2.4;
+        }
       }
       sub.textContent = '';
-      danil.position.set(0, 0.16, -0.4);
-      danil.rotation.x = Math.PI / 2 + 0.04;
-      legL.rotation.x = -0.15; legR.rotation.x = -0.25;
-      armL.rotation.z = 0.9; armR.rotation.z = -1.0;
+      // Голова в чаше унитаза, ноги торчат кверху
+      danil.position.set(0, 1.95, -2.25);
+      danil.rotation.x = -Math.PI + 0.22;
+      legL.rotation.x = -0.15 + Math.sin(t * 14) * 0.12; // болтает ногами!
+      legR.rotation.x = 0.15 - Math.sin(t * 14) * 0.12;
 
-      // Лёгкая тряска камеры сразу после удара
-      const shake = Math.max(0, 1 - (t - 7.6) * 2.5) * 0.08;
+      for (const d of drops) {
+        d.vy -= 9.8 * dt;
+        d.m.position.x += d.vx * dt;
+        d.m.position.y = Math.max(0.02, d.m.position.y + d.vy * dt);
+        d.m.position.z += d.vz * dt;
+      }
+
+      const shake = Math.max(0, 1 - (t - 7.4) * 2.5) * 0.08;
       camera.position.set(
-        0.9 + (Math.random() - 0.5) * shake,
-        1.9 + (t - 7.6) * 0.25 + (Math.random() - 0.5) * shake,
-        -1.2
+        0.95 + (Math.random() - 0.5) * shake,
+        1.55 + (t - 7.4) * 0.15 + (Math.random() - 0.5) * shake,
+        -0.95
       );
-      camera.lookAt(0, 0.2, -0.4);
+      camera.lookAt(0, 0.9, -2.35);
 
       if (t > 10.1) {
         fade.style.opacity = String(Math.min(1, (t - 10.1) / 1.0));

@@ -425,14 +425,14 @@ function buildProps(map, group) {
     trunkGeo.translate(0, 1.6, 0);
     const trunkMat = new THREE.MeshLambertMaterial({ color: 0x5c4033 });
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treePositions.length);
-    trunks.castShadow = true;
+    trunks.castShadow = false;
 
     const crownGeo = new THREE.IcosahedronGeometry(2.3, 1);
     crownGeo.translate(0, 4.4, 0);
     const crownMat = new THREE.MeshLambertMaterial({ color: 0x457532, flatShading: true });
     const crowns = new THREE.InstancedMesh(crownGeo, crownMat, treePositions.length);
-    crowns.castShadow = true;
-    crowns.receiveShadow = true;
+    crowns.castShadow = false;
+    crowns.receiveShadow = false;
 
     const dummy = new THREE.Object3D();
     const c = new THREE.Color();
@@ -482,17 +482,17 @@ export function buildCity(map) {
   const facadeTex = makeFacadeTexture();
   const buildingMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: facadeTex });
 
-  const ground = new Layer(flatMat, false, true);
-  const roads = new Layer(flatMat, false, true);
-  const structures = new Layer(flatMat, true, true);
-  const buildings = new Layer(buildingMat, true, true);
+  const ground = new Layer(flatMat, false, false);
+  const roads = new Layer(flatMat, false, false);
+  const structures = new Layer(flatMat, false, false);
+  const buildings = new Layer(buildingMat, false, false);
 
   // Земля с текстурой травы
   const [W, H] = map.size;
   const groundGeo = new THREE.PlaneGeometry(W + 6000, H + 6000);
   groundGeo.rotateX(-Math.PI / 2);
   const groundMesh = new THREE.Mesh(groundGeo, new THREE.MeshLambertMaterial({ map: makeGroundTexture() }));
-  groundMesh.receiveShadow = true;
+  groundMesh.receiveShadow = false;
   groundMesh.name = 'ground';
   group.add(groundMesh);
 

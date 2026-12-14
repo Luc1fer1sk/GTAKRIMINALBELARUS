@@ -39,8 +39,7 @@ async function main() {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = false; // Отключаем тяжёлый 2-й проход рендера ради стабильных 60 FPS
 
   const scene = new THREE.Scene();
   const SKY = 0xb8d4eb;
@@ -208,7 +207,11 @@ async function main() {
     else canvas.requestPointerLock();
   });
   $('replay-cutscene').addEventListener('click', () => startCutscene());
-  canvas.addEventListener('click', () => { if (!paused && !inCutscene && !dialog.isOpen) canvas.requestPointerLock(); });
+  canvas.addEventListener('click', () => {
+    if (!inCutscene && !dialog.isOpen && $('start').classList.contains('hidden')) {
+      canvas.requestPointerLock();
+    }
+  });
   document.addEventListener('pointerlockchange', () => {
     paused = document.pointerLockElement !== canvas;
     if (!inCutscene) {

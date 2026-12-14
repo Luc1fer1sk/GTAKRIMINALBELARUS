@@ -169,5 +169,9 @@ export class DialogUI {
     }
     this.tree = null;
     this.box.classList.add('hidden');
+    const c = document.getElementById('game');
+    if (c && document.pointerLockElement !== c) {
+      c.requestPointerLock();
+    }
   }
 }
