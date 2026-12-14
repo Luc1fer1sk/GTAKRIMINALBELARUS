@@ -236,13 +236,10 @@ export function buildHumanMesh(opts = {}) {
 
   if (hasBackpack) {
     const bagMat = new THREE.MeshStandardMaterial({ color: 0x455a70, roughness: 0.8 });
-    const bag = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.22, 6, 10), bagMat);
-    bag.scale.set(1.15, 1, 0.65);
-    bag.position.set(-0.03, 1.20, -0.20);
+    const bag = new THREE.Mesh(new THREE.CapsuleGeometry(0.125, 0.22, 6, 10), bagMat);
+    bag.scale.set(1.15, 1, 0.60);
+    bag.position.set(0, 1.20, -0.18);
     torso.add(bag);
-    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.38, 0.28), bagMat);
-    strap.position.set(-0.17, 1.24, -0.02);
-    torso.add(strap);
   }
   g.add(torso);
 
@@ -317,10 +314,11 @@ export function buildHumanMesh(opts = {}) {
   const legR = makeLeg(-1);
   g.add(legL, legR);
 
-  // Руки: плечо + предплечье + кисть + часы
+  // Руки: сфера-плечо (без щели!) + бицепс + предплечье + кисть + часы
   function makeArm(side) {
     const arm = new THREE.Group();
-    arm.position.set(side * 0.27, 1.40, 0);
+    arm.position.set(side * 0.235, 1.40, 0);
+    const joint = new THREE.Mesh(new THREE.SphereGeometry(0.072, 10, 8), topPlainMat);
     const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.056, 0.27, 10), topPlainMat);
     upper.position.set(0, -0.14, 0);
     const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.044, 0.26, 10), topPlainMat);
@@ -329,7 +327,7 @@ export function buildHumanMesh(opts = {}) {
     const hand = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), skinMat);
     hand.scale.set(0.85, 1.15, 0.75);
     hand.position.set(0, -0.54, 0.04);
-    arm.add(upper, lower, hand);
+    arm.add(joint, upper, lower, hand);
     if (hasWatch && side === 1) {
       const w = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.04, 12), new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.3, metalness: 0.5 }));
       w.position.set(0, -0.48, 0.03);

@@ -142,7 +142,7 @@ export function updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, n
       }
     }
 
-    // Проверка препятствия (машины впереди по курсу в 11м)
+    // Проверка препятствия (машины впереди по курсу в 11м, игнорируя встречку на соседней полосе)
     if (!mustStop) {
       const fx = Math.sin(c.heading), fz = Math.cos(c.heading);
       for (const other of cars) {
@@ -152,7 +152,8 @@ export function updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, n
         if (d2 > 13 * 13) continue;
         const fwdDot = dx * fx + dz * fz;
         const sideDot = Math.abs(dx * fz - dz * fx);
-        if (fwdDot > 2 && sideDot < 2.3) {
+        const sameDir = fx * Math.sin(other.heading) + fz * Math.cos(other.heading);
+        if (fwdDot > 2.2 && sideDot < (sameDir < -0.3 ? 1.1 : 2.1)) {
           mustStop = true;
           break;
         }

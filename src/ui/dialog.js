@@ -237,7 +237,10 @@ export class DialogUI {
     this.box.classList.add('hidden');
     const c = document.getElementById('game');
     if (c && document.pointerLockElement !== c) {
-      c.requestPointerLock();
+      try {
+        const p = c.requestPointerLock?.();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch {}
     }
   }
 }

@@ -151,8 +151,11 @@ export class NPC {
     const distToPlayer = Math.hypot(dxToPlayer, dzToPlayer);
 
     if (this.inOPG) {
-      // Участник ОПГ игрока следует за ним!
-      if (distToPlayer > 3.5 && distToPlayer < 120) {
+      // Участник ОПГ игрока следует за ним и не теряется, если игрок уехал далеко
+      if (distToPlayer > 55) {
+        const res = index.resolveCircle(targetPos.x - Math.sin(this.heading) * 14, targetPos.z - Math.cos(this.heading) * 14, 0.8);
+        this.x = res.x; this.z = res.z;
+      } else if (distToPlayer > 3.5) {
         this.heading = Math.atan2(dxToPlayer, dzToPlayer);
         moveSpeed = distToPlayer > 8 ? 6.8 : 3.2;
       } else {
@@ -258,10 +261,12 @@ export function spawnCityNPCs(scene, index, cx, cz) {
   }
 
   const roles = ['civil', 'civil', 'civil', 'civil', 'civil', 'police', 'medic', 'fire'];
-  for (let i = 0; i < 78; i++) {
-    const ang = Math.random() * Math.PI * 2;
-    const dist = 25 + Math.random() * 320;
-    const res = index.resolveCircle(cx + Math.cos(ang) * dist, cz + Math.sin(ang) * dist, 0.8);
+  const spots = index.parkingSpots(180, 555).filter((p) => Math.hypot(p.x - cx, p.z - cz) < 420);
+  for (let i = 0; i < Math.min(78, spots.length); i++) {
+    const sp = spots[i];
+    const sideX = Math.cos(sp.heading) * 2.1;
+    const sideZ = -Math.sin(sp.heading) * 2.1;
+    const res = index.resolveCircle(sp.x + sideX, sp.z + sideZ, 0.8);
     npcs.push(new NPC(scene, res.x, res.z, roles[i % roles.length]));
   }
   return npcs;

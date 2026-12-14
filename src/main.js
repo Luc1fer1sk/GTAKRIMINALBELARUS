@@ -193,11 +193,17 @@ async function main() {
     if (dialog.isOpen) {
       if (e.code === 'Escape' || e.code === 'KeyE') {
         dialog.close();
-        canvas.requestPointerLock();
+        enterGame();
       } else if (e.code === 'Digit1') dialog.choose(0);
       else if (e.code === 'Digit2') dialog.choose(1);
       else if (e.code === 'Digit3') dialog.choose(2);
       else if (e.code === 'Digit4') dialog.choose(3);
+      return;
+    }
+    if (e.code === 'Escape' && !inCutscene && cutscenePlayed) {
+      paused = !paused;
+      $('start').classList.toggle('hidden', !paused);
+      $('hud').classList.toggle('hidden', paused);
       return;
     }
 
@@ -242,13 +248,28 @@ async function main() {
   window.addEventListener('keyup', (e) => keys.delete(e.code));
   window.addEventListener('blur', () => keys.clear());
 
+  let mouseDown = false;
+  window.addEventListener('mousedown', () => { mouseDown = true; });
+  window.addEventListener('mouseup', () => { mouseDown = false; });
+
   let camYaw = sh, camPitch = 0.25, lastMouse = 0;
   window.addEventListener('mousemove', (e) => {
-    if (document.pointerLockElement !== canvas) return;
+    if (document.pointerLockElement !== canvas && (!mouseDown || paused || dialog.isOpen || inCutscene)) return;
     camYaw -= e.movementX * 0.0025;
     camPitch = Math.max(-0.3, Math.min(1.2, camPitch + e.movementY * 0.0025));
     lastMouse = performance.now();
   });
+
+  function enterGame() {
+    paused = false;
+    $('start').classList.add('hidden');
+    $('hud').classList.remove('hidden');
+    $('play').textContent = 'ПРОДОЛЖИТЬ';
+    try {
+      const p = canvas.requestPointerLock?.();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch { /* fallback: управление камерой зажатой мышью */ }
+  }
 
   let cutscenePlayed = false;
   let inCutscene = false;
@@ -256,18 +277,14 @@ async function main() {
   function startCutscene() {
     if (inCutscene) return;
     inCutscene = true;
+    paused = true;
     $('start').classList.add('hidden');
     $('hud').classList.add('hidden');
     playToiletCutscene(renderer, () => {
       inCutscene = false;
       cutscenePlayed = true;
       $('replay-cutscene').classList.remove('hidden');
-      $('play').textContent = 'ПРОДОЛЖИТЬ';
-      canvas.requestPointerLock();
-      // Если браузер заблокировал pointerLock без клика — показываем меню
-      setTimeout(() => {
-        if (document.pointerLockElement !== canvas) $('start').classList.remove('hidden');
-      }, 150);
+      enterGame();
     });
   }
 
@@ -275,21 +292,22 @@ async function main() {
   $('start').classList.remove('hidden');
   $('play').addEventListener('click', () => {
     if (!cutscenePlayed) startCutscene();
-    else canvas.requestPointerLock();
+    else enterGame();
   });
   $('replay-cutscene').addEventListener('click', () => startCutscene());
   canvas.addEventListener('click', () => {
     if (!inCutscene && !dialog.isOpen && $('start').classList.contains('hidden')) {
-      canvas.requestPointerLock();
+      try {
+        const p = canvas.requestPointerLock?.();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch {}
     }
   });
   document.addEventListener('pointerlockchange', () => {
-    paused = document.pointerLockElement !== canvas;
-    if (!inCutscene) {
-      $('start').classList.toggle('hidden', !paused || dialog.isOpen);
-      $('hud').classList.toggle('hidden', paused && !dialog.isOpen);
+    // Если pointerLock выключили (Esc), ставим на паузу, только если игра уже была в pointerLock
+    if (document.pointerLockElement !== canvas && !inCutscene && !dialog.isOpen && cutscenePlayed && !mouseDown) {
+      // Esc нажат пользователем — оставляем возможность паузы по Esc в keydown
     }
-    if (cutscenePlayed) $('play').textContent = 'ПРОДОЛЖИТЬ';
   });
 
   let currentCar = null;
