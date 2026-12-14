@@ -143,10 +143,16 @@ export function makeCarModel(color, type = 'civil', hasDriver = true) {
       if (child.material) child.material = child.material.clone();
       const nm = child.name;
       if (nm === 'Body') {
-        bodyMat = child.material;
-        if (type === 'civil' || type === 'suv') {
-          bodyMat.color.setHex(color);
-        }
+        const colHex = (type === 'civil' || type === 'suv') ? color : child.material.color.getHex();
+        bodyMat = new THREE.MeshPhysicalMaterial({
+          color: colHex,
+          metalness: 0.55,
+          roughness: 0.22,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.07,
+          envMapIntensity: 1.35,
+        });
+        child.material = bodyMat;
         chassis.add(child);
       } else if (nm === 'TailL' || nm === 'TailR') {
         tails.push(child);

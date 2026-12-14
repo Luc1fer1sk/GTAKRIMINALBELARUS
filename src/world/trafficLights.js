@@ -1,5 +1,46 @@
-// 3D-светофоры и зебры: раздельные сигналы для NS и EW, выровнены строго по дорогам
+// 3D-светофоры, дорожные знаки (Пешеходный переход / Главная / 60) и зебры, выровненные строго по дорогам
 import * as THREE from 'three';
+
+function makeSignTexture(kind) {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  if (kind === 'ped') {
+    g.fillStyle = '#0d47a1';
+    g.fillRect(0, 0, 128, 128);
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 5;
+    g.strokeRect(4, 4, 120, 120);
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.moveTo(64, 18); g.lineTo(112, 108); g.lineTo(16, 108); g.closePath(); g.fill();
+    g.fillStyle = '#111';
+    g.fillRect(58, 42, 12, 34); // силуэт пешехода
+    g.beginPath(); g.arc(64, 34, 7, 0, Math.PI * 2); g.fill();
+    for (let x = 28; x <= 90; x += 16) g.fillRect(x, 86, 10, 16);
+  } else if (kind === 'main') {
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, 128, 128);
+    g.fillStyle = '#fbc02d';
+    g.fillRect(18, 18, 92, 92);
+    g.strokeStyle = '#111111';
+    g.lineWidth = 4;
+    g.strokeRect(2, 2, 124, 124);
+  } else {
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.arc(64, 64, 60, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#d32f2f';
+    g.lineWidth = 12;
+    g.beginPath(); g.arc(64, 64, 54, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = '#111111';
+    g.font = 'bold 48px Segoe UI, Arial';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('60', 64, 66);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 
 export class TrafficLights {
   constructor(scene, index) {
@@ -34,6 +75,13 @@ export class TrafficLights {
     const boxMat = new THREE.MeshLambertMaterial({ color: 0x1a1c20 });
     const lensGeo = new THREE.SphereGeometry(0.09, 8, 8);
     const zebraMat = new THREE.MeshBasicMaterial({ color: 0xf0f0f0 });
+
+    const signPoleGeo = new THREE.CylinderGeometry(0.035, 0.04, 2.7, 6);
+    signPoleGeo.translate(0, 1.35, 0);
+    const signBoardGeo = new THREE.BoxGeometry(0.68, 0.68, 0.04);
+    const pedMat = new THREE.MeshBasicMaterial({ map: makeSignTexture('ped') });
+    const mainMat = new THREE.MeshBasicMaterial({ map: makeSignTexture('main') });
+    const limMat = new THREE.MeshBasicMaterial({ map: makeSignTexture('60') });
 
     for (const node of nodeRoads.values()) {
       if (node.arms.length < 3) continue;
@@ -101,6 +149,22 @@ export class TrafficLights {
           zGroup.add(st);
         }
         scene.add(zGroup);
+
+        // Дорожный знак «Пешеходный переход» / «60» / «Главная» на обочине у зебры
+        const sx = node.x + arm.ux * (arm.width / 2 + 2.8) + (arm.uz) * (arm.width / 2 + 1.3);
+        const sz = node.z + arm.uz * (arm.width / 2 + 2.8) + (-arm.ux) * (arm.width / 2 + 1.3);
+        if (!index.isOnRoadOrRail(sx, sz, 0.5)) {
+          const sg = new THREE.Group();
+          sg.position.set(sx, 0, sz);
+          sg.rotation.y = ang;
+          sg.add(new THREE.Mesh(signPoleGeo, poleMat));
+          const sm = placedAngles.length === 1 ? pedMat : (this.intersections.length % 2 === 0 ? mainMat : limMat);
+          const board = new THREE.Mesh(signBoardGeo, sm);
+          board.position.y = 2.55;
+          if (placedAngles.length > 1 && this.intersections.length % 2 === 0) board.rotation.z = Math.PI / 4; // ромб «Главная дорога»
+          sg.add(board);
+          scene.add(sg);
+        }
 
         if (placedAngles.length >= 2) break;
       }

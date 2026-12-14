@@ -53,21 +53,21 @@ async function main() {
   renderer.toneMappingExposure = 1.08;
 
   const scene = new THREE.Scene();
-  const SKY = 0xb8d4eb;
+  const SKY = 0xc9d7eb;
   scene.background = new THREE.Color(SKY);
-  scene.fog = new THREE.Fog(SKY, 450, 2200);
+  scene.fog = new THREE.Fog(SKY, 500, 2300);
 
-  // Реалистичное градиентное небо (скайдом) + карта отражений (PMREM) для PBR
+  // Сочное градиентное небо (GTA VI Vice / золотой час) + карта отражений (PMREM)
   const skyGeo = new THREE.SphereGeometry(2200, 24, 16);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
-      topColor: { value: new THREE.Color(0x3a76bd) },
-      bottomColor: { value: new THREE.Color(0xd7e7f5) },
+      topColor: { value: new THREE.Color(0x2860b8) },
+      bottomColor: { value: new THREE.Color(0xf7c5a8) },
     },
     vertexShader: 'varying vec3 vW; void main(){ vW = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: 'uniform vec3 topColor; uniform vec3 bottomColor; varying vec3 vW; void main(){ float h = normalize(vW).y; gl_FragColor = vec4(mix(bottomColor, topColor, pow(max(h,0.0), 0.55)), 1.0); }',
+    fragmentShader: 'uniform vec3 topColor; uniform vec3 bottomColor; varying vec3 vW; void main(){ float h = normalize(vW).y; gl_FragColor = vec4(mix(bottomColor, topColor, pow(max(h,0.0), 0.52)), 1.0); }',
   });
   scene.add(new THREE.Mesh(skyGeo, skyMat));
 
@@ -80,8 +80,8 @@ async function main() {
   pmrem.dispose();
 
   const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.3, 2500);
-  scene.add(new THREE.HemisphereLight(0xdceeff, 0x5c5346, 1.35));
-  const sun = new THREE.DirectionalLight(0xfff3db, 2.0);
+  scene.add(new THREE.HemisphereLight(0xffe6cc, 0x454952, 1.35));
+  const sun = new THREE.DirectionalLight(0xffdfb8, 2.25);
   sun.position.set(-120, 180, 90);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -169,7 +169,6 @@ async function main() {
   // ---------- Розыск, диалоги, задержание в ближайшем ГОВД и вызов служб ----------
   let wanted = 0;
   let arrestCooldown = 0;
-  let gaiCooldown = 0;
   let militaryCooldown = 0;
   let opgTimer = 25;
   let gpsPin = null;
@@ -529,7 +528,6 @@ async function main() {
       trains.update(dt, currentCar, player);
       effects.update(dt);
       if (arrestCooldown > 0) arrestCooldown -= dt;
-      if (gaiCooldown > 0) gaiCooldown -= dt;
       if (militaryCooldown > 0) militaryCooldown -= dt;
 
       if (currentCar) {
@@ -575,21 +573,7 @@ async function main() {
       }
       resolveCollisions(cars, currentCar, npcs, player, (dv) => gameState.addWanted(dv), effects);
 
-      // ГАИ следит за скоростью (> 90 км/ч) и проездом на красный свет!
-      if (currentCar && !currentCar.isTwoWheeler && gaiCooldown <= 0) {
-        const kmh = Math.abs(currentCar.speed) * 3.6;
-        const ranRed = kmh > 30 && trafficLights.shouldStop(currentCar.x, currentCar.z, currentCar.heading);
-        if (kmh > 92 || ranRed) {
-          for (const c of cars) {
-            if (c !== currentCar && c.type === 'police' && !c.exploded && Math.hypot(c.x - currentCar.x, c.z - currentCar.z) < 55) {
-              gaiCooldown = 8;
-              gameState.addWanted(1);
-              showToast(ranRed ? 'ГАИ: проезд на КРАСНЫЙ свет! +1 ★' : `ГАИ: превышение (${Math.round(kmh)} км/ч)! +1 ★`, 3.5);
-              break;
-            }
-          }
-        }
-      }
+      // Свободная езда в стиле GTA: без штрафов ГАИ за скорость и красный свет!
 
       // Проверка проникновения на территорию воинской части (тревога + 4★!)
       if (militaryCooldown <= 0) {
