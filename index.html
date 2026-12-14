@@ -17,8 +17,9 @@
 
   <div id="start" class="hidden">
     <h1>GTA <span>KRIMINAL</span> BELARUS</h1>
-    <h2>Барановичи</h2>
+    <h2>Барановичи • Данил Мельник</h2>
     <button id="play">ИГРАТЬ</button>
+    <button id="replay-cutscene" class="hidden">КАТ-СЦЕНА (ТУАЛЕТ)</button>
     <div class="controls">
       <div><b>WASD</b> — ходьба / езда</div>
       <div><b>Shift</b> — бег</div>
@@ -38,6 +39,17 @@
     <canvas id="minimap" width="220" height="220"></canvas>
     <div id="speed" class="hidden"><span id="speed-value">0</span> км/ч</div>
     <div id="hint" class="hidden"></div>
+  </div>
+
+  <div id="cutscene" class="hidden">
+    <div class="letterbox top"></div>
+    <div class="letterbox bottom"></div>
+    <div id="cutscene-vignette"></div>
+    <div id="cutscene-title" class="hidden">ПОДСКОЛЬЗНУЛСЯ</div>
+    <div id="cutscene-titlesub" class="hidden">Так началась криминальная история Барановичей...</div>
+    <div id="cutscene-sub"></div>
+    <div id="cutscene-skip">Пробел / Enter — пропустить</div>
+    <div id="cutscene-fade"></div>
   </div>
 
   <canvas id="bigmap" class="hidden"></canvas>

@@ -24,17 +24,51 @@ export class CityIndex {
 
     // сегменты улиц (только проезжие дороги с названием или без)
     this.segs = [];
+    this.bridgeSegs = [];
     map.roads.forEach((r) => {
-      const [code, width, nameId] = r;
+      const [code, width, nameId, bridge] = r;
       const pts = r.slice(4);
+      let totalLen = 0;
       for (let i = 0; i < pts.length - 2; i += 2) {
+        totalLen += Math.hypot(pts[i + 2] - pts[i], pts[i + 3] - pts[i + 1]);
+      }
+      let acc = 0;
+      for (let i = 0; i < pts.length - 2; i += 2) {
+        const segLen = Math.hypot(pts[i + 2] - pts[i], pts[i + 3] - pts[i + 1]);
         const id = this.segs.length;
-        this.segs.push({ x0: pts[i], z0: pts[i + 1], x1: pts[i + 2], z1: pts[i + 3], code, width, nameId });
+        const seg = { x0: pts[i], z0: pts[i + 1], x1: pts[i + 2], z1: pts[i + 3], code, width, nameId, bridge };
+        this.segs.push(seg);
+        if (bridge) {
+          this.bridgeSegs.push({ ...seg, s0: acc, s1: acc + segLen, totalLen });
+        }
+        acc += segLen;
         this._insertBox(this.roadGrid, id,
           Math.min(pts[i], pts[i + 2]), Math.min(pts[i + 1], pts[i + 3]),
           Math.max(pts[i], pts[i + 2]), Math.max(pts[i + 1], pts[i + 3]));
       }
     });
+  }
+
+  /** Высота дороги/моста под точкой (x, z) */
+  groundHeight(x, z) {
+    let bestY = 0;
+    for (const s of this.bridgeSegs) {
+      const dx = s.x1 - s.x0, dz = s.z1 - s.z0, l2 = dx * dx + dz * dz || 1;
+      let t = ((x - s.x0) * dx + (z - s.z0) * dz) / l2;
+      if (t < -0.05 || t > 1.05) continue;
+      t = Math.max(0, Math.min(1, t));
+      const d = Math.hypot(x - (s.x0 + dx * t), z - (s.z0 + dz * t));
+      if (d > s.width / 2 + 1) continue;
+      const pos = s.s0 + (s.s1 - s.s0) * t;
+      const maxH = s.totalLen > 35 ? 5.2 : 2.6;
+      const u = Math.min(1, Math.max(0, pos / (s.totalLen || 1)));
+      const ramp = Math.min(0.28, 18 / (s.totalLen || 1));
+      let y = maxH;
+      if (u < ramp) y = 0.14 + (maxH - 0.14) * Math.sin((u / ramp) * Math.PI * 0.5);
+      else if (u > 1 - ramp) y = 0.14 + (maxH - 0.14) * Math.sin(((1 - u) / ramp) * Math.PI * 0.5);
+      if (y > bestY) bestY = y;
+    }
+    return bestY;
   }
 
   _insertBox(grid, id, minX, minZ, maxX, maxZ) {

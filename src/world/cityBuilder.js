@@ -1,25 +1,24 @@
-// Строит 3D-город из карты (public/maps/*.json), сгенерированной tools/build_map.py
+// Строит реалистичный 3D-город из карты (public/maps/*.json)
 import * as THREE from 'three';
 
-const CHUNK = 400; // размер чанка в метрах (для отсечения невидимой геометрии)
+const CHUNK = 400; // размер чанка в метрах
 
-// Цвета
 const BUILDING_COLORS = [
   [0xe8dcc0, 0xd9c7a3, 0xf0e6d2, 0xc9b79c, 0xb5a58a], // 0 частный дом
-  [0xe0e0e0, 0xcfd8dc, 0xf5f5f5, 0xd7ccc8, 0xbdbdbd], // 1 многоэтажка (панельки)
+  [0xdcdcdc, 0xc8d2d8, 0xeae6df, 0xd5c7be, 0xbec4c8], // 1 многоэтажка (панельки)
   [0x9e9e9e, 0x8d8d8d, 0xa1887f, 0x90a4ae],           // 2 промзона
   [0xfff8e1, 0xffffff, 0xe3f2fd],                     // 3 церковь
-  [0xffe0b2, 0xb3e5fc, 0xe1bee7, 0xdcedc8, 0xffffff], // 4 магазин / офис / школа
+  [0xffe0b2, 0xb3e5fc, 0xe1bee7, 0xdcedc8, 0xf5f5f5], // 4 магазин / офис / школа
   [0x8d6e63, 0x795548, 0x9e9e9e, 0x757575],           // 5 гараж / сарай
   [0xd7ccc8, 0xcfd8dc, 0xe0e0e0, 0xbcaaa4],           // 6 прочее
 ];
-const ROOF_COLORS = [0x8d3b2b, 0x5d4037, 0x616161, 0x37474f, 0x6d4c41];
-const ROAD_COLORS = [0x3a3a3c, 0x404042, 0x454547, 0x4a4a4c, 0x5a5650, 0x9e958a];
+const ROOF_COLORS = [0x8d3b2b, 0x5d4037, 0x455a64, 0x6d4c41, 0x3e5c3a];
+const ROAD_COLORS = [0x2e2f33, 0x35363a, 0x3c3d42, 0x434449, 0x58534b, 0x9c9388];
 const ROAD_Y = [0.14, 0.13, 0.12, 0.11, 0.10, 0.09];
-const GREEN_COLORS = [0x6a9a3c, 0x3f6e2a, 0x5f7f4a, 0x7a9450, 0x4c8c3c];
+const GREEN_COLORS = [0x5e8c38, 0x3b6826, 0x557542, 0x6f8b48, 0x48853a];
 
 function hashRand(n) {
-  const x = Math.sin(n * 12.9898) * 43758.5453;
+  const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
   return x - Math.floor(x);
 }
 
@@ -35,12 +34,10 @@ function rgb(hex, jitter = 0, seed = 0) {
   return [_c.r, _c.g, _c.b];
 }
 
-// Накопитель треугольников одного слоя одного чанка
 class Bucket {
   constructor() { this.pos = []; this.nor = []; this.col = []; this.uv = []; }
 
   tri(a, b, c, n, color, ua = [0.01, 0.01], ub = ua, uc = ua) {
-    // проверяем ориентацию, чтобы лицевая сторона смотрела по нормали
     const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
     const acx = c[0] - a[0], acy = c[1] - a[1], acz = c[2] - a[2];
     const cx = aby * acz - abz * acy, cy = abz * acx - abx * acz, cz = abx * acy - aby * acx;
@@ -50,7 +47,30 @@ class Bucket {
     this.uv.push(...ua, ...ub, ...uc);
   }
 
+  // Треугольник с вычисляемой нормалью (для скатных крыш и наклонных аппарелей)
+  triAuto(a, b, c, color, ua = [0.01, 0.01], ub = ua, uc = ua) {
+    const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
+    const acx = c[0] - a[0], acy = c[1] - a[1], acz = c[2] - a[2];
+    let nx = aby * acz - abz * acy, ny = abz * acx - abx * acz, nz = abx * acy - aby * acx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nx /= l; ny /= l; nz /= l;
+    if (ny < 0) { [b, c] = [c, b]; [ub, uc] = [uc, ub]; nx = -nx; ny = -ny; nz = -nz; }
+    this.pos.push(...a, ...b, ...c);
+    for (let i = 0; i < 3; i++) { this.nor.push(nx, ny, nz); this.col.push(color[0], color[1], color[2]); }
+    this.uv.push(...ua, ...ub, ...uc);
+  }
+
   quad(a, b, c, d, n, color, uvs) {
+    if (uvs) { this.tri(a, b, c, n, color, uvs[0], uvs[1], uvs[2]); this.tri(a, c, d, n, color, uvs[0], uvs[2], uvs[3]); }
+    else { this.tri(a, b, c, n, color); this.tri(a, c, d, n, color); }
+  }
+
+  quadAny(a, b, c, d, color, uvs) {
+    const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
+    const acx = c[0] - a[0], acy = c[1] - a[1], acz = c[2] - a[2];
+    let nx = aby * acz - abz * acy, ny = abz * acx - abx * acz, nz = abx * acy - aby * acx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    const n = [nx / l, ny / l, nz / l];
     if (uvs) { this.tri(a, b, c, n, color, uvs[0], uvs[1], uvs[2]); this.tri(a, c, d, n, color, uvs[0], uvs[2], uvs[3]); }
     else { this.tri(a, b, c, n, color); this.tri(a, c, d, n, color); }
   }
@@ -67,7 +87,12 @@ class Bucket {
 }
 
 class Layer {
-  constructor(material) { this.material = material; this.chunks = new Map(); }
+  constructor(material, castShadow = false, receiveShadow = true) {
+    this.material = material;
+    this.castShadow = castShadow;
+    this.receiveShadow = receiveShadow;
+    this.chunks = new Map();
+  }
   bucket(x, z) {
     const key = `${Math.floor(x / CHUNK)}_${Math.floor(z / CHUNK)}`;
     let b = this.chunks.get(key);
@@ -78,6 +103,8 @@ class Layer {
     for (const b of this.chunks.values()) {
       if (!b.pos.length) continue;
       const m = new THREE.Mesh(b.toGeometry(), this.material);
+      m.castShadow = this.castShadow;
+      m.receiveShadow = this.receiveShadow;
       m.matrixAutoUpdate = false;
       group.add(m);
     }
@@ -102,18 +129,35 @@ function flatPolygon(bucket, pts, y, color) {
   }
 }
 
-// Лента вдоль полилинии (дороги, рельсы, реки)
-function ribbon(bucket, pts, offset0, offset1, y, color) {
+function polylineLength(pts) {
+  let total = 0;
+  for (let i = 0; i < pts.length - 2; i += 2) {
+    total += Math.hypot(pts[i + 2] - pts[i], pts[i + 3] - pts[i + 1]);
+  }
+  return total;
+}
+
+// Профиль высоты моста (0 на концах, подъём в середине до maxH)
+function bridgeHeightAt(s, totalLen, maxH = 4.8) {
+  if (totalLen < 10) return 0.6;
+  const t = Math.min(1, Math.max(0, s / totalLen));
+  const ramp = Math.min(0.28, 18 / totalLen);
+  if (t < ramp) return 0.14 + (maxH - 0.14) * Math.sin((t / ramp) * Math.PI * 0.5);
+  if (t > 1 - ramp) return 0.14 + (maxH - 0.14) * Math.sin(((1 - t) / ramp) * Math.PI * 0.5);
+  return maxH;
+}
+
+function ribbon(bucket, pts, offset0, offset1, y, color, heights = null) {
   const n = pts.length / 2;
   if (n < 2) return;
   const L = [], R = [];
   for (let i = 0; i < n; i++) {
     const x = pts[2 * i], z = pts[2 * i + 1];
+    const yi = heights ? heights[i] : y;
     let tx = 0, tz = 0;
     if (i > 0) { const dx = x - pts[2 * i - 2], dz = z - pts[2 * i - 1]; const l = Math.hypot(dx, dz) || 1; tx += dx / l; tz += dz / l; }
     if (i < n - 1) { const dx = pts[2 * i + 2] - x, dz = pts[2 * i + 3] - z; const l = Math.hypot(dx, dz) || 1; tx += dx / l; tz += dz / l; }
     const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
-    // миттер-коэффициент для стыков
     let miter = 1;
     if (i > 0 && i < n - 1) {
       const dx = x - pts[2 * i - 2], dz = z - pts[2 * i - 1]; const l = Math.hypot(dx, dz) || 1;
@@ -121,14 +165,90 @@ function ribbon(bucket, pts, offset0, offset1, y, color) {
       miter = Math.min(1 / Math.max(cos, 0.35), 2.5);
     }
     const nx = -tz * miter, nz = tx * miter;
-    L.push([x + nx * offset0, y, z + nz * offset0]);
-    R.push([x + nx * offset1, y, z + nz * offset1]);
+    L.push([x + nx * offset0, yi, z + nz * offset0]);
+    R.push([x + nx * offset1, yi, z + nz * offset1]);
   }
-  for (let i = 0; i < n - 1; i++) bucket.quad(L[i], R[i], R[i + 1], L[i + 1], UP, color);
+  for (let i = 0; i < n - 1; i++) {
+    if (heights) bucket.quadAny(L[i], R[i], R[i + 1], L[i + 1], color);
+    else bucket.quad(L[i], R[i], R[i + 1], L[i + 1], UP, color);
+  }
+  return { L, R };
 }
 
-// Прерывистая разметка по центру дороги
-function dashes(bucket, pts, y, color, dash = 3, gap = 6, halfW = 0.12) {
+// 3D мост / путепровод с плитой, перилами и бетонными опорами
+function buildBridge(roadsBucket, structBucket, pts, width, baseY) {
+  // разбиваем длинные сегменты моста, чтобы профиль подъёма был плавным
+  const dense = [pts[0], pts[1]];
+  for (let i = 0; i < pts.length - 2; i += 2) {
+    const x0 = pts[i], z0 = pts[i + 1], x1 = pts[i + 2], z1 = pts[i + 3];
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    const steps = Math.max(1, Math.ceil(len / 10));
+    for (let s = 1; s <= steps; s++) {
+      dense.push(x0 + (x1 - x0) * (s / steps), z0 + (z1 - z0) * (s / steps));
+    }
+  }
+  const totalLen = polylineLength(dense);
+  const maxH = totalLen > 35 ? 5.2 : 2.6;
+  const heights = [baseY];
+  let acc = 0;
+  for (let i = 2; i < dense.length; i += 2) {
+    acc += Math.hypot(dense[i] - dense[i - 2], dense[i + 1] - dense[i - 1]);
+    heights.push(Math.max(baseY, bridgeHeightAt(acc, totalLen, maxH)));
+  }
+
+  const hw = width / 2;
+  const deckCol = rgb(0x3a3b40);
+  const sideCol = rgb(0x8e9296);
+  const railCol = rgb(0xc8cdd2);
+  const pillarCol = rgb(0x7c8085);
+
+  const res = ribbon(roadsBucket, dense, -hw, hw, baseY, deckCol, heights);
+  if (!res) return;
+  const { L, R } = res;
+
+  // Бортики/парапеты моста + толщина пролёта
+  const railH = 1.05;
+  const slabD = 0.75;
+  for (let i = 0; i < L.length - 1; i++) {
+    const l0 = L[i], l1 = L[i + 1], r0 = R[i], r1 = R[i + 1];
+    // Левое ограждение (снаружи и внутри)
+    structBucket.quadAny(l0, [l0[0], l0[1] + railH, l0[2]], [l1[0], l1[1] + railH, l1[2]], l1, railCol);
+    structBucket.quadAny(l1, [l1[0], l1[1] + railH, l1[2]], [l0[0], l0[1] + railH, l0[2]], l0, railCol);
+    // Правое ограждение
+    structBucket.quadAny(r0, [r0[0], r0[1] + railH, r0[2]], [r1[0], r1[1] + railH, r1[2]], r1, railCol);
+    structBucket.quadAny(r1, [r1[0], r1[1] + railH, r1[2]], [r0[0], r0[1] + railH, r0[2]], r0, railCol);
+    // Боковины плиты моста
+    structBucket.quadAny([l0[0], l0[1] - slabD, l0[2]], l0, l1, [l1[0], l1[1] - slabD, l1[2]], sideCol);
+    structBucket.quadAny([r0[0], r0[1] - slabD, r0[2]], r0, r1, [r1[0], r1[1] - slabD, r1[2]], sideCol);
+    // Днище моста
+    structBucket.quadAny(
+      [l0[0], l0[1] - slabD, l0[2]],
+      [r0[0], r0[1] - slabD, r0[2]],
+      [r1[0], r1[1] - slabD, r1[2]],
+      [l1[0], l1[1] - slabD, l1[2]],
+      sideCol
+    );
+  }
+
+  // Бетонные опоры (быки) там, где мост поднят над землёй
+  for (let i = 2; i < L.length - 2; i += 3) {
+    const yTop = heights[i] - slabD;
+    if (yTop < 1.2) continue;
+    const cx = (L[i][0] + R[i][0]) / 2;
+    const cz = (L[i][2] + R[i][2]) / 2;
+    const pw = 0.8;
+    const a = [cx - pw, 0, cz - pw], b = [cx + pw, 0, cz - pw];
+    const c = [cx + pw, 0, cz + pw], d = [cx - pw, 0, cz + pw];
+    const a1 = [cx - pw, yTop, cz - pw], b1 = [cx + pw, yTop, cz - pw];
+    const c1 = [cx + pw, yTop, cz + pw], d1 = [cx - pw, yTop, cz + pw];
+    structBucket.quad(a, b, b1, a1, [0, 0, -1], pillarCol);
+    structBucket.quad(b, c, c1, b1, [1, 0, 0], pillarCol);
+    structBucket.quad(c, d, d1, c1, [0, 0, 1], pillarCol);
+    structBucket.quad(d, a, a1, d1, [-1, 0, 0], pillarCol);
+  }
+}
+
+function dashes(bucket, pts, y, color, dash = 3.2, gap = 6.5, halfW = 0.11) {
   let carry = 0;
   for (let i = 0; i < pts.length - 2; i += 2) {
     const x0 = pts[i], z0 = pts[i + 1], x1 = pts[i + 2], z1 = pts[i + 3];
@@ -146,6 +266,32 @@ function dashes(bucket, pts, y, color, dash = 3, gap = 6, halfW = 0.12) {
   }
 }
 
+// Шпалы вдоль ж/д путей
+function sleepers(bucket, pts, y, color, step = 1.6, halfLen = 1.25, halfW = 0.14) {
+  let carry = 0;
+  for (let i = 0; i < pts.length - 2; i += 2) {
+    const x0 = pts[i], z0 = pts[i + 1], x1 = pts[i + 2], z1 = pts[i + 3];
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    if (len < 0.01) continue;
+    const dx = (x1 - x0) / len, dz = (z1 - z0) / len;
+    const nx = -dz * halfLen, nz = dx * halfLen;
+    let s = carry;
+    while (s < len) {
+      const cx = x0 + dx * s, cz = z0 + dz * s;
+      const fx = dx * halfW, fz = dz * halfW;
+      bucket.quad(
+        [cx - fx + nx, y, cz - fz + nz],
+        [cx - fx - nx, y, cz - fz - nz],
+        [cx + fx - nx, y, cz + fz - nz],
+        [cx + fx + nx, y, cz + fz + nz],
+        UP, color
+      );
+      s += step;
+    }
+    carry = s - len;
+  }
+}
+
 function signedArea(pts) {
   let a = 0;
   const n = pts.length / 2;
@@ -156,26 +302,175 @@ function signedArea(pts) {
   return a / 2;
 }
 
-// Текстура фасада: одна ячейка = один этаж x одно окно
+function centroid(pts) {
+  let sx = 0, sz = 0;
+  const n = pts.length / 2;
+  for (let i = 0; i < n; i++) { sx += pts[2 * i]; sz += pts[2 * i + 1]; }
+  return [sx / n, sz / n];
+}
+
+// Текстура фасада с швами панелей, окнами с рамами и разным светом в комнатах
 function makeFacadeTexture() {
   const c = document.createElement('canvas');
-  c.width = 64; c.height = 64;
+  c.width = 128; c.height = 128;
   const g = c.getContext('2d');
-  g.fillStyle = '#ffffff';
-  g.fillRect(0, 0, 64, 64);
-  g.fillStyle = '#5b6b7a';
-  g.fillRect(16, 18, 32, 30);
-  g.fillStyle = '#7f93a6';
-  g.fillRect(18, 20, 13, 26);
-  g.fillRect(33, 20, 13, 26);
-  g.fillStyle = '#d0d0d0';
-  g.fillRect(14, 48, 36, 3);
+  g.fillStyle = '#f2f2f0';
+  g.fillRect(0, 0, 128, 128);
+  // швы панелей
+  g.fillStyle = 'rgba(0,0,0,0.08)';
+  g.fillRect(0, 0, 128, 3);
+  g.fillRect(0, 0, 2, 128);
+  // окно
+  g.fillStyle = '#334252';
+  g.fillRect(28, 28, 72, 66);
+  // отражение неба в стекле
+  const grad = g.createLinearGradient(0, 28, 0, 94);
+  grad.addColorStop(0, '#6a89a8');
+  grad.addColorStop(1, '#394c5e');
+  g.fillStyle = grad;
+  g.fillRect(32, 32, 30, 58);
+  g.fillRect(66, 32, 30, 58);
+  // переплёт рамы
+  g.fillStyle = '#e8e8e8';
+  g.fillRect(62, 28, 4, 66);
+  // подоконник
+  g.fillStyle = '#c8c8c8';
+  g.fillRect(24, 94, 80, 6);
+
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   t.magFilter = THREE.LinearFilter;
   return t;
+}
+
+// Процедурная текстура травы/земли, чтобы не была одним цветом
+function makeGroundTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#5f703d';
+  g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 1800; i++) {
+    const x = (hashRand(i * 3) * 256) | 0;
+    const y = (hashRand(i * 3 + 1) * 256) | 0;
+    g.fillStyle = i % 2 === 0 ? 'rgba(80,105,45,0.28)' : 'rgba(130,145,80,0.2)';
+    g.fillRect(x, y, 3, 3);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(350, 350);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// Реалистичные деревья и уличные фонари через InstancedMesh (быстро и не квадратно)
+function buildProps(map, group) {
+  const treePositions = [];
+  // Деревья в парках и лесополосах
+  for (const g of map.green) {
+    const kind = g[0];
+    const pts = g.slice(1);
+    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+    for (let i = 0; i < pts.length; i += 2) {
+      minX = Math.min(minX, pts[i]); maxX = Math.max(maxX, pts[i]);
+      minZ = Math.min(minZ, pts[i + 1]); maxZ = Math.max(maxZ, pts[i + 1]);
+    }
+    const area = (maxX - minX) * (maxZ - minZ);
+    if (area < 300 || kind === 4) continue;
+    const count = Math.min(kind === 1 ? 14 : 6, Math.max(1, Math.floor(area / 4500)));
+    for (let k = 0; k < count; k++) {
+      const rx = minX + hashRand(pts[0] + k * 13.7) * (maxX - minX);
+      const rz = minZ + hashRand(pts[1] + k * 29.1) * (maxZ - minZ);
+      treePositions.push([rx, rz, 0.8 + hashRand(rx + rz) * 0.6]);
+      if (treePositions.length >= 2600) break;
+    }
+    if (treePositions.length >= 2600) break;
+  }
+
+  // Деревья и фонари вдоль крупных дорог
+  const lampPositions = [];
+  for (let ri = 0; ri < map.roads.length; ri++) {
+    const r = map.roads[ri];
+    const [code, width, , bridge] = r;
+    if (code > 2 || bridge) continue;
+    const pts = r.slice(4);
+    let acc = 0;
+    for (let i = 0; i < pts.length - 2; i += 2) {
+      const x0 = pts[i], z0 = pts[i + 1], x1 = pts[i + 2], z1 = pts[i + 3];
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      if (len < 1) continue;
+      const dx = (x1 - x0) / len, dz = (z1 - z0) / len;
+      const nx = -dz, nz = dx;
+      for (let s = 15; s < len - 5; s += 42) {
+        acc += 42;
+        const px = x0 + dx * s, pz = z0 + dz * s;
+        const side = (Math.floor(acc / 42) % 2 === 0) ? 1 : -1;
+        const off = width / 2 + 1.2;
+        const lx = px + nx * off * side, lz = pz + nz * off * side;
+        const yaw = Math.atan2(-nx * side, -nz * side);
+        if (lampPositions.length < 1800) lampPositions.push([lx, lz, yaw]);
+        if (treePositions.length < 3500 && hashRand(lx + lz) > 0.45) {
+          treePositions.push([px + nx * (off + 2.4) * (-side), pz + nz * (off + 2.4) * (-side), 0.75 + hashRand(px) * 0.45]);
+        }
+      }
+    }
+  }
+
+  // Строим деревья
+  if (treePositions.length) {
+    const trunkGeo = new THREE.CylinderGeometry(0.18, 0.28, 3.2, 7);
+    trunkGeo.translate(0, 1.6, 0);
+    const trunkMat = new THREE.MeshLambertMaterial({ color: 0x5c4033 });
+    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treePositions.length);
+    trunks.castShadow = true;
+
+    const crownGeo = new THREE.IcosahedronGeometry(2.3, 1);
+    crownGeo.translate(0, 4.4, 0);
+    const crownMat = new THREE.MeshLambertMaterial({ color: 0x457532, flatShading: true });
+    const crowns = new THREE.InstancedMesh(crownGeo, crownMat, treePositions.length);
+    crowns.castShadow = true;
+    crowns.receiveShadow = true;
+
+    const dummy = new THREE.Object3D();
+    const c = new THREE.Color();
+    treePositions.forEach(([x, z, sc], i) => {
+      dummy.position.set(x, 0, z);
+      dummy.rotation.set(0, hashRand(i) * Math.PI * 2, 0);
+      dummy.scale.set(sc, sc * (0.9 + hashRand(i + 5) * 0.35), sc);
+      dummy.updateMatrix();
+      trunks.setMatrixAt(i, dummy.matrix);
+      crowns.setMatrixAt(i, dummy.matrix);
+      c.setHSL(0.26 + (hashRand(i * 3) - 0.5) * 0.06, 0.45, 0.30 + hashRand(i * 7) * 0.12);
+      crowns.setColorAt(i, c);
+    });
+    group.add(trunks, crowns);
+  }
+
+  // Строим уличные фонари
+  if (lampPositions.length) {
+    const poleGeo = new THREE.CylinderGeometry(0.08, 0.13, 6.8, 6);
+    poleGeo.translate(0, 3.4, 0);
+    const poleMat = new THREE.MeshLambertMaterial({ color: 0x4b5157 });
+    const poles = new THREE.InstancedMesh(poleGeo, poleMat, lampPositions.length);
+
+    const bulbGeo = new THREE.BoxGeometry(0.35, 0.14, 0.85);
+    bulbGeo.translate(0, 6.75, 0.4);
+    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4 });
+    const bulbs = new THREE.InstancedMesh(bulbGeo, bulbMat, lampPositions.length);
+
+    const dummy = new THREE.Object3D();
+    lampPositions.forEach(([x, z, yaw], i) => {
+      dummy.position.set(x, 0, z);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      poles.setMatrixAt(i, dummy.matrix);
+      bulbs.setMatrixAt(i, dummy.matrix);
+    });
+    group.add(poles, bulbs);
+  }
 }
 
 export function buildCity(map) {
@@ -186,15 +481,17 @@ export function buildCity(map) {
   const facadeTex = makeFacadeTexture();
   const buildingMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: facadeTex });
 
-  const ground = new Layer(flatMat);
-  const roads = new Layer(flatMat);
-  const buildings = new Layer(buildingMat);
+  const ground = new Layer(flatMat, false, true);
+  const roads = new Layer(flatMat, false, true);
+  const structures = new Layer(flatMat, true, true);
+  const buildings = new Layer(buildingMat, true, true);
 
-  // Земля
+  // Земля с текстурой травы
   const [W, H] = map.size;
   const groundGeo = new THREE.PlaneGeometry(W + 6000, H + 6000);
   groundGeo.rotateX(-Math.PI / 2);
-  const groundMesh = new THREE.Mesh(groundGeo, new THREE.MeshLambertMaterial({ color: 0x6f7d4a }));
+  const groundMesh = new THREE.Mesh(groundGeo, new THREE.MeshLambertMaterial({ map: makeGroundTexture() }));
+  groundMesh.receiveShadow = true;
   groundMesh.name = 'ground';
   group.add(groundMesh);
 
@@ -203,38 +500,42 @@ export function buildCity(map) {
     const kind = g[0], pts = g.slice(1);
     flatPolygon(ground.bucket(pts[0], pts[1]), pts, 0.02 + kind * 0.003, rgb(GREEN_COLORS[kind] ?? GREEN_COLORS[0], 0.04, pts[0]));
   }
-  const waterColor = rgb(0x3d6f9c);
+  const waterColor = rgb(0x2d6294);
   for (const w of map.water) flatPolygon(ground.bucket(w[0], w[1]), w, 0.05, waterColor);
   for (const w of map.waterways) {
     const width = w[0], pts = w.slice(1);
     ribbon(ground.bucket(pts[0], pts[1]), pts, -width / 2, width / 2, 0.05, waterColor);
   }
 
-  // Дороги
+  // Дороги и мосты
   const markColor = rgb(0xeeeeee);
   for (const r of map.roads) {
-    const [code, width, , ] = r;
+    const [code, width, , bridge] = r;
     const pts = r.slice(4);
     const b = roads.bucket(pts[0], pts[1]);
+    if (bridge) {
+      buildBridge(b, structures.bucket(pts[0], pts[1]), pts, width, ROAD_Y[code] ?? 0.12);
+      continue;
+    }
     if (code <= 3) {
-      // обочина / тротуар
-      ribbon(b, pts, -width / 2 - 1.6, width / 2 + 1.6, ROAD_Y[code] - 0.04, rgb(0x8a8680));
+      ribbon(b, pts, -width / 2 - 1.6, width / 2 + 1.6, ROAD_Y[code] - 0.04, rgb(0x88847d));
     }
     ribbon(b, pts, -width / 2, width / 2, ROAD_Y[code], rgb(ROAD_COLORS[code]));
     if (code <= 2) dashes(b, pts, ROAD_Y[code] + 0.02, markColor);
   }
 
-  // Железная дорога (Барановичи — крупный ж/д узел!)
-  const ballast = rgb(0x6b5e52), steel = rgb(0xb0b0b0);
+  // Железная дорога со шпалами (Барановичи — крупный ж/д узел!)
+  const ballast = rgb(0x63574b), steel = rgb(0xc2c6ca), sleeperCol = rgb(0x3e3229);
   for (const pts of map.rails) {
     const b = roads.bucket(pts[0], pts[1]);
-    ribbon(b, pts, -1.6, 1.6, 0.08, ballast);
-    ribbon(b, pts, -0.8, -0.68, 0.16, steel);
-    ribbon(b, pts, 0.68, 0.8, 0.16, steel);
+    ribbon(b, pts, -1.7, 1.7, 0.08, ballast);
+    sleepers(b, pts, 0.11, sleeperCol);
+    ribbon(b, pts, -0.82, -0.68, 0.17, steel);
+    ribbon(b, pts, 0.68, 0.82, 0.17, steel);
   }
 
-  // Здания
-  const PLAIN = [0.02, 0.02]; // участок текстуры без окон
+  // Здания с крышами и деталями
+  const PLAIN = [0.02, 0.02];
   for (let bi = 0; bi < map.buildings.length; bi++) {
     const bd = map.buildings[bi];
     const h = bd[0], kind = bd[1];
@@ -269,21 +570,48 @@ export function buildCity(map) {
       along += len;
     }
 
-    // Крыша
+    // Крыша: у частных домов и церквей — скатная/шатровая, у многоэтажек — с бортиком
     const roofColor = kind === 1 || kind === 2 || kind === 4
-      ? rgb(0x707070, 0.08, bi)
-      : rgb(ROOF_COLORS[Math.floor(hashRand(bi + 7) * ROOF_COLORS.length)], 0.05, bi);
-    const contour = toVec2List(pts);
-    let tris;
-    try { tris = THREE.ShapeUtils.triangulateShape(contour, []); } catch { tris = []; }
-    for (const t of tris) {
-      const a = contour[t[0]], c1 = contour[t[1]], c2 = contour[t[2]];
-      b.tri([a.x, h, a.y], [c1.x, h, c1.y], [c2.x, h, c2.y], UP, roofColor, PLAIN, PLAIN, PLAIN);
+      ? rgb(0x63676b, 0.08, bi)
+      : kind === 3
+        ? rgb(0xd4af37, 0.05, bi)
+        : rgb(ROOF_COLORS[Math.floor(hashRand(bi + 7) * ROOF_COLORS.length)], 0.05, bi);
+
+    if ((kind === 0 || kind === 3) && n <= 12) {
+      // Пирамидальная / шатровая скатная крыша к центру полигона
+      const [cx, cz] = centroid(pts);
+      const peakH = h + (kind === 3 ? 7.5 : 2.1 + hashRand(bi) * 1.3);
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const p0 = [pts[2 * i], h, pts[2 * i + 1]];
+        const p1 = [pts[2 * j], h, pts[2 * j + 1]];
+        b.triAuto(p0, p1, [cx, peakH, cz], roofColor, PLAIN, PLAIN, PLAIN);
+      }
+    } else {
+      const contour = toVec2List(pts);
+      let tris;
+      try { tris = THREE.ShapeUtils.triangulateShape(contour, []); } catch { tris = []; }
+      for (const t of tris) {
+        const a = contour[t[0]], c1 = contour[t[1]], c2 = contour[t[2]];
+        b.tri([a.x, h, a.y], [c1.x, h, c1.y], [c2.x, h, c2.y], UP, roofColor, PLAIN, PLAIN, PLAIN);
+      }
+      // Парапет на плоской крыше многоэтажек
+      if (kind === 1) {
+        const parH = h + 0.55;
+        const parCol = rgb(0x888c90);
+        for (let i = 0; i < n; i++) {
+          const j = (i + 1) % n;
+          const x0 = pts[2 * i], z0 = pts[2 * i + 1], x1 = pts[2 * j], z1 = pts[2 * j + 1];
+          b.quadAny([x0, h, z0], [x1, h, z1], [x1, parH, z1], [x0, parH, z0], parCol, [PLAIN, PLAIN, PLAIN, PLAIN]);
+        }
+      }
     }
   }
 
   ground.addTo(group);
   roads.addTo(group);
+  structures.addTo(group);
   buildings.addTo(group);
+  buildProps(map, group);
   return group;
 }

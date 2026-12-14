@@ -1,43 +1,73 @@
-// Машины: модель (угловатая «Жига») и аркадная физика
+// Машины: детализированная модель седана + аркадная физика + езда по мостам
 import * as THREE from 'three';
 
-const CAR_COLORS = [0xf5f5f5, 0xb71c1c, 0x1565c0, 0x2e7d32, 0xf9a825, 0x212121, 0x6d4c41, 0x90a4ae, 0x4a148c, 0xe65100];
+const CAR_COLORS = [0xf5f5f5, 0xb71c1c, 0x1565c0, 0x2e7d32, 0xf9a825, 0x263238, 0x6d4c41, 0x90a4ae, 0x4a148c, 0xe65100];
 
-function box(w, h, d, mat, x, y, z) {
+function box(w, h, d, mat, x, y, z, rx = 0) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
   m.position.set(x, y, z);
+  m.rotation.x = rx;
+  m.castShadow = true;
+  m.receiveShadow = true;
   return m;
 }
 
 export function makeCarModel(color) {
   const g = new THREE.Group();
   const body = new THREE.MeshLambertMaterial({ color });
-  const dark = new THREE.MeshLambertMaterial({ color: 0x1a1a1a });
-  const glass = new THREE.MeshLambertMaterial({ color: 0x223344, transparent: true, opacity: 0.85 });
-  const chrome = new THREE.MeshLambertMaterial({ color: 0xcccccc });
+  const dark = new THREE.MeshLambertMaterial({ color: 0x18191c });
+  const glass = new THREE.MeshLambertMaterial({ color: 0x1f3447, transparent: true, opacity: 0.88 });
+  const chrome = new THREE.MeshLambertMaterial({ color: 0xd0d4d8 });
   const light = new THREE.MeshBasicMaterial({ color: 0xfff8d0 });
-  const rear = new THREE.MeshBasicMaterial({ color: 0xaa0000 });
+  const rear = new THREE.MeshBasicMaterial({ color: 0xcc1111 });
+  const plate = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
-  // кузов (смотрит вперёд по +z)
-  g.add(box(1.7, 0.6, 4.1, body, 0, 0.65, 0));
-  g.add(box(1.55, 0.55, 2.0, body, 0, 1.22, -0.25));
-  g.add(box(1.5, 0.45, 0.05, glass, 0, 1.22, 0.76));
-  g.add(box(1.5, 0.45, 0.05, glass, 0, 1.22, -1.26));
-  g.add(box(1.57, 0.42, 1.8, glass, 0, 1.22, -0.25));
-  g.add(box(1.72, 0.18, 0.12, chrome, 0, 0.45, 2.08));
-  g.add(box(1.72, 0.18, 0.12, chrome, 0, 0.45, -2.08));
-  g.add(box(0.3, 0.16, 0.05, light, -0.6, 0.72, 2.06));
-  g.add(box(0.3, 0.16, 0.05, light, 0.6, 0.72, 2.06));
-  g.add(box(0.3, 0.14, 0.05, rear, -0.6, 0.72, -2.06));
-  g.add(box(0.3, 0.14, 0.05, rear, 0.6, 0.72, -2.06));
+  // Основной кузов (вперёд по +z) + скошенный капот и багажник
+  g.add(box(1.76, 0.48, 4.18, body, 0, 0.56, 0));
+  g.add(box(1.70, 0.18, 1.35, body, 0, 0.82, 1.35, 0.06));  // капот
+  g.add(box(1.70, 0.16, 0.90, body, 0, 0.82, -1.55, -0.05)); // багажник
 
-  const wheelGeo = new THREE.CylinderGeometry(0.33, 0.33, 0.25, 12);
+  // Салон и крыша
+  g.add(box(1.52, 0.12, 1.65, body, 0, 1.40, -0.18)); // крыша
+  g.add(box(1.48, 0.48, 1.60, glass, 0, 1.14, -0.18)); // боковые стёкла
+  g.add(box(1.46, 0.54, 0.08, glass, 0, 1.13, 0.84, -0.52)); // лобовое стекло (наклон)
+  g.add(box(1.44, 0.52, 0.08, glass, 0, 1.13, -1.16, 0.55)); // заднее стекло (наклон)
+
+  // Стойки крыши
+  for (const sx of [-0.74, 0.74]) {
+    g.add(box(0.08, 0.54, 0.08, body, sx, 1.14, 0.82, -0.52));
+    g.add(box(0.08, 0.52, 0.08, body, sx, 1.14, -1.14, 0.55));
+    g.add(box(0.08, 0.48, 0.10, body, sx, 1.14, -0.12));
+    // Боковые зеркала
+    g.add(box(0.18, 0.10, 0.12, dark, sx * 1.24, 0.95, 0.55));
+  }
+
+  // Бамперы, решётка радиатора, номера
+  g.add(box(1.80, 0.20, 0.18, dark, 0, 0.36, 2.08));
+  g.add(box(1.80, 0.20, 0.18, dark, 0, 0.36, -2.08));
+  g.add(box(0.84, 0.22, 0.06, dark, 0, 0.60, 2.09));
+  g.add(box(0.52, 0.13, 0.04, plate, 0, 0.38, 2.17));
+  g.add(box(0.52, 0.13, 0.04, plate, 0, 0.38, -2.17));
+
+  // Фары и задние фонари
+  g.add(box(0.32, 0.15, 0.06, light, -0.62, 0.66, 2.09));
+  g.add(box(0.32, 0.15, 0.06, light, 0.62, 0.66, 2.09));
+  g.add(box(0.34, 0.14, 0.06, rear, -0.62, 0.68, -2.09));
+  g.add(box(0.34, 0.14, 0.06, rear, 0.62, 0.68, -2.09));
+
+  // Колёса с дисками
+  const wheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.25, 16);
   wheelGeo.rotateZ(Math.PI / 2);
+  const rimGeo = new THREE.CylinderGeometry(0.20, 0.20, 0.27, 10);
+  rimGeo.rotateZ(Math.PI / 2);
   const wheels = [];
-  for (const [x, z] of [[-0.82, 1.3], [0.82, 1.3], [-0.82, -1.3], [0.82, -1.3]]) {
+  for (const [x, z] of [[-0.84, 1.32], [0.84, 1.32], [-0.84, -1.32], [0.84, -1.32]]) {
     const pivot = new THREE.Group();
-    pivot.position.set(x, 0.33, z);
-    pivot.add(new THREE.Mesh(wheelGeo, dark));
+    pivot.position.set(x, 0.34, z);
+    const tire = new THREE.Mesh(wheelGeo, dark);
+    tire.castShadow = true;
+    pivot.add(tire);
+    pivot.add(new THREE.Mesh(rimGeo, chrome));
     g.add(pivot);
     wheels.push(pivot);
   }
@@ -50,8 +80,8 @@ export class Car {
     this.color = color ?? CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)];
     this.mesh = makeCarModel(this.color);
     scene.add(this.mesh);
-    this.x = x; this.z = z; this.heading = heading;
-    this.vx = 0; this.vz = 0;     // скорость в мировых координатах, м/с
+    this.x = x; this.y = 0; this.z = z; this.heading = heading;
+    this.vx = 0; this.vz = 0;
     this.steer = 0;
     this.radius = 1.9;
     this.wheelSpin = 0;
@@ -64,7 +94,7 @@ export class Car {
 
   update(dt, input, index) {
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
-    const rx = fz, rz = -fx; // вправо
+    const rx = fz, rz = -fx;
     let fwd = this.vx * fx + this.vz * fz;
     let side = this.vx * rx + this.vz * rz;
 
@@ -77,18 +107,15 @@ export class Car {
     } else {
       this.steer *= 0.9;
     }
-    // сопротивление
     if (!input || (!input.forward && !input.back)) fwd -= Math.sign(fwd) * Math.min(Math.abs(fwd), 4 * dt);
     fwd -= fwd * 0.08 * dt;
     fwd = Math.max(-MAX_REV, Math.min(MAX_FWD, fwd));
 
-    // боковое сцепление (ручник = занос)
     const handbrake = input && input.handbrake;
     const grip = handbrake ? 1.5 : 9;
     side -= side * Math.min(1, grip * dt);
     if (handbrake) fwd -= Math.sign(fwd) * Math.min(Math.abs(fwd), 9 * dt);
 
-    // поворот зависит от скорости
     const steerPower = Math.min(1, Math.abs(fwd) / 6) * (1 - Math.min(Math.abs(fwd) / 90, 0.5));
     this.heading += this.steer * steerPower * 1.9 * dt * Math.sign(fwd) * (handbrake ? 1.5 : 1);
 
@@ -99,7 +126,6 @@ export class Car {
     this.x += this.vx * dt;
     this.z += this.vz * dt;
 
-    // столкновения со зданиями
     const res = index.resolveCircle(this.x, this.z, this.radius);
     this.crash = 0;
     if (res.hit) {
@@ -113,12 +139,14 @@ export class Car {
       }
     }
 
-    this.wheelSpin += fwd * dt / 0.33;
+    const targetY = index.groundHeight(this.x, this.z);
+    this.y += (targetY - this.y) * Math.min(1, dt * 15);
+    this.wheelSpin += fwd * dt / 0.34;
     this.sync();
   }
 
   sync() {
-    this.mesh.position.set(this.x, 0, this.z);
+    this.mesh.position.set(this.x, this.y, this.z);
     this.mesh.rotation.y = this.heading;
     const w = this.mesh.userData.wheels;
     for (let i = 0; i < 4; i++) {

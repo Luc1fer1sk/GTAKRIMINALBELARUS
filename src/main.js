@@ -4,6 +4,7 @@ import { CityIndex } from './world/cityIndex.js';
 import { Car } from './entities/car.js';
 import { Player } from './entities/player.js';
 import { MapRenderer } from './ui/map.js';
+import { playToiletCutscene } from './cutscene/toiletCutscene.js';
 
 const $ = (id) => document.getElementById(id);
 const MAP_URL = import.meta.env.BASE_URL + 'maps/baranovichi.json';
@@ -35,17 +36,43 @@ async function main() {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
   renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
-  const SKY = 0xa9cdec;
+  const SKY = 0xb8d4eb;
   scene.background = new THREE.Color(SKY);
-  scene.fog = new THREE.Fog(SKY, 250, 1600);
+  scene.fog = new THREE.Fog(SKY, 280, 1700);
+
+  // Реалистичное градиентное небо (скайдом)
+  const skyGeo = new THREE.SphereGeometry(2200, 24, 16);
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: {
+      topColor: { value: new THREE.Color(0x4a82c2) },
+      bottomColor: { value: new THREE.Color(0xd2e4f2) },
+    },
+    vertexShader: 'varying vec3 vW; void main(){ vW = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+    fragmentShader: 'uniform vec3 topColor; uniform vec3 bottomColor; varying vec3 vW; void main(){ float h = normalize(vW).y; gl_FragColor = vec4(mix(bottomColor, topColor, pow(max(h,0.0), 0.55)), 1.0); }',
+  });
+  scene.add(new THREE.Mesh(skyGeo, skyMat));
 
   const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.3, 2500);
-  scene.add(new THREE.HemisphereLight(0xdfefff, 0x5a5040, 1.6));
-  const sun = new THREE.DirectionalLight(0xfff1d6, 1.9);
-  sun.position.set(-0.5, 1, 0.35);
+  scene.add(new THREE.HemisphereLight(0xdceeff, 0x5c5346, 1.35));
+  const sun = new THREE.DirectionalLight(0xfff3db, 2.0);
+  sun.position.set(-120, 180, 90);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.near = 10;
+  sun.shadow.camera.far = 500;
+  sun.shadow.camera.left = -160;
+  sun.shadow.camera.right = 160;
+  sun.shadow.camera.top = 160;
+  sun.shadow.camera.bottom = -160;
+  sun.shadow.bias = -0.0005;
   scene.add(sun);
+  scene.add(sun.target);
 
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -103,15 +130,42 @@ async function main() {
     lastMouse = performance.now();
   });
 
+  let cutscenePlayed = false;
+  let inCutscene = false;
+
+  function startCutscene() {
+    if (inCutscene) return;
+    inCutscene = true;
+    $('start').classList.add('hidden');
+    $('hud').classList.add('hidden');
+    playToiletCutscene(renderer, () => {
+      inCutscene = false;
+      cutscenePlayed = true;
+      $('replay-cutscene').classList.remove('hidden');
+      $('play').textContent = 'ПРОДОЛЖИТЬ';
+      canvas.requestPointerLock();
+      // Если браузер заблокировал pointerLock без клика — показываем меню
+      setTimeout(() => {
+        if (document.pointerLockElement !== canvas) $('start').classList.remove('hidden');
+      }, 150);
+    });
+  }
+
   $('loading').classList.add('hidden');
   $('start').classList.remove('hidden');
-  $('play').addEventListener('click', () => canvas.requestPointerLock());
-  canvas.addEventListener('click', () => { if (!paused) canvas.requestPointerLock(); });
+  $('play').addEventListener('click', () => {
+    if (!cutscenePlayed) startCutscene();
+    else canvas.requestPointerLock();
+  });
+  $('replay-cutscene').addEventListener('click', () => startCutscene());
+  canvas.addEventListener('click', () => { if (!paused && !inCutscene) canvas.requestPointerLock(); });
   document.addEventListener('pointerlockchange', () => {
     paused = document.pointerLockElement !== canvas;
-    $('start').classList.toggle('hidden', !paused);
-    $('hud').classList.toggle('hidden', paused);
-    $('play').textContent = 'ПРОДОЛЖИТЬ';
+    if (!inCutscene) {
+      $('start').classList.toggle('hidden', !paused);
+      $('hud').classList.toggle('hidden', paused);
+    }
+    if (cutscenePlayed) $('play').textContent = 'ПРОДОЛЖИТЬ';
   });
 
   let currentCar = null;
@@ -152,6 +206,7 @@ async function main() {
   function frame() {
     requestAnimationFrame(frame);
     const dt = Math.min(clock.getDelta(), 0.05);
+    if (inCutscene) return;
 
     const input = {
       forward: keys.has('KeyW') || keys.has('ArrowUp'),
@@ -171,12 +226,12 @@ async function main() {
       if (currentCar && currentCar.crash > 6) shake = Math.min(1, currentCar.crash / 25);
     }
 
-    // камера
+    // камера и позиция игрока/машины (учитывая высоту на мосту)
     const target = activePos();
+    const baseY = target.y || 0;
     let dist, height;
     if (currentCar) {
-      dist = 8.5 + Math.abs(currentCar.speed) * 0.06; height = 1.6;
-      // камера сама возвращается за машину, если мышь не трогали
+      dist = 8.5 + Math.abs(currentCar.speed) * 0.06; height = baseY + 1.6;
       if (performance.now() - lastMouse > 1500 && Math.abs(currentCar.speed) > 1) {
         let diff = currentCar.heading - camYaw;
         diff = Math.atan2(Math.sin(diff), Math.cos(diff));
@@ -184,7 +239,7 @@ async function main() {
         camPitch += (0.22 - camPitch) * Math.min(1, dt * 2);
       }
     } else {
-      dist = 4.5; height = 1.7;
+      dist = 4.5; height = baseY + 1.7;
     }
     camTarget.set(target.x, height, target.z);
     const cp = Math.cos(camPitch);
@@ -193,13 +248,17 @@ async function main() {
       height + Math.sin(camPitch) * dist + 0.6,
       target.z - Math.cos(camYaw) * cp * dist,
     );
-    if (camPos.y < 0.5) camPos.y = 0.5;
+    if (camPos.y < baseY + 0.5) camPos.y = baseY + 0.5;
     if (shake > 0) {
       camPos.x += (Math.random() - 0.5) * shake; camPos.y += (Math.random() - 0.5) * shake;
       shake = Math.max(0, shake - dt * 2);
     }
     camera.position.copy(camPos);
     camera.lookAt(camTarget);
+
+    // Тень от солнца следует за игроком
+    sun.position.set(target.x - 120, 180, target.z + 90);
+    sun.target.position.set(target.x, 0, target.z);
 
     renderer.render(scene, camera);
 
