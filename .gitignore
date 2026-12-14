@@ -6,3 +6,12 @@ __pycache__/
 Thumbs.db
 .vscode/
 .idea/
+unity/*/Library/
+unity/*/Temp/
+unity/*/Obj/
+unity/*/Build/
+unity/*/Logs/
+unity/*/UserSettings/
+*.csproj
+*.sln
+
