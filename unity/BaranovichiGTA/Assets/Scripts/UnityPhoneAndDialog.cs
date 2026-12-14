@@ -75,6 +75,7 @@ namespace BaranovichiGTA
             dotTex = new Texture2D(1, 1);
             dotTex.SetPixel(0, 0, Color.white);
             dotTex.Apply();
+            GTAModernUI.EnsureExists();
         }
 
         private void OnDestroy()
@@ -360,7 +361,7 @@ namespace BaranovichiGTA
             GUI.skin.box.wordWrap = true;
             DrawMinimap();
             if (bigMapOpen) DrawBigMap();
-            if (phoneOpen) DrawPhone();
+            if (phoneOpen && GTAModernUI.Instance == null) DrawPhone();
             if (dialogOpen && activeNpc != null) DrawDialog();
             else if (!phoneOpen && !bigMapOpen && (player == null || !player.IsInCar))
             {
@@ -655,6 +656,68 @@ namespace BaranovichiGTA
 
             if (GUI.Button(new Rect(x + 12, y + h - 38, 136, 28), "⌂ Домой")) phoneTab = "home";
             if (GUI.Button(new Rect(x + w - 148, y + h - 38, 136, 28), "✕ Убрать (P)")) phoneOpen = false;
+        }
+
+        public void PublicCycleTime() => CycleTime();
+        public void PublicClosePhone() { phoneOpen = false; SyncCursorState(); }
+
+        public void PublicTeleportTo(string label, Vector3 targetPos)
+        {
+            if (player == null || player.IsInCar) return;
+            targetPos.y = BaranovichiCityLoader.SampleTerrainHeight(targetPos.x, targetPos.z) + 0.7f;
+            var cc = player.GetComponent<CharacterController>();
+            if (cc != null) cc.enabled = false;
+            player.transform.position = targetPos;
+            if (cc != null) cc.enabled = true;
+            phoneOpen = false;
+            SyncCursorState();
+            police?.ShowBanner($"Прибыли: {label}", 2.6f);
+        }
+
+        public void PublicBuyCar(string label, int cost, VehicleKind kind, Color paint)
+        {
+            if (player == null) return;
+            if (player.moneyBYN >= cost)
+            {
+                player.moneyBYN -= cost;
+                Vector3 spawnPos = transform.position + transform.forward * 5.2f + Vector3.up * 0.25f;
+                RealisticCarBuilder.BuildCar($"Ordered_{kind}", kind, paint, spawnPos, transform.rotation);
+                posts.Insert(0, new Post { author = "Очевидец Барановичи", text = $"Кто-то только что заказал {label} с av.by прямо к себе!", likes = 3 });
+                police?.ShowBanner($"{label} доставлен рядом!", 3f);
+            }
+            else police?.ShowBanner($"Нужно {cost} BYN!", 2.5f);
+        }
+
+        public void PublicBuyMedkit()
+        {
+            if (player == null) return;
+            if (player.moneyBYN >= 18) { player.moneyBYN -= 18; player.health = Mathf.Min(100f, player.health + 50f); police?.ShowBanner("+50 HP!", 2f); }
+            else police?.ShowBanner("Нужно 18 BYN!", 2f);
+        }
+
+        public void PublicCallOPG()
+        {
+            if (player == null) return;
+            if (player.moneyBYN >= 120) { player.moneyBYN -= 120; SpawnOPGFighters(); }
+            else police?.ShowBanner("Нужно 120 BYN!", 2f);
+        }
+
+        public void PublicBribePolice()
+        {
+            if (player == null || police == null || police.wantedLevel <= 0) return;
+            int cost = police.wantedLevel * 150;
+            if (player.moneyBYN >= cost) { player.moneyBYN -= cost; police.wantedLevel = 0; police.ShowBanner($"Дело замято (-{cost} BYN)", 2.5f); }
+            else police?.ShowBanner($"Нужно {cost} BYN!", 2f);
+        }
+
+        public void PublicCallService(VehicleKind kind) => SpawnServiceCar(kind);
+        public int PublicPostsCount => posts.Count;
+        public (string author, string text, int likes, bool liked) PublicGetPost(int i) => (posts[i].author, posts[i].text, posts[i].likes, posts[i].liked);
+        public void PublicToggleLike(int i) { posts[i].liked = !posts[i].liked; posts[i].likes += posts[i].liked ? 1 : -1; }
+        public void PublicAddPost(string txt)
+        {
+            if (!string.IsNullOrWhiteSpace(txt))
+                posts.Insert(0, new Post { author = "Данил Мельник", text = txt.Trim(), likes = 1, liked = true });
         }
 
         private void DrawDistrictBtn(string label, Vector3 targetPos)

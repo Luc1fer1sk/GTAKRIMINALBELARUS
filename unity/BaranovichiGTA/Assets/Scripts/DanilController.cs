@@ -583,19 +583,24 @@ namespace BaranovichiGTA
             }
         }
 
+        public string GetWeaponLabel() => activeWeapon == WeaponSlot.Fists ? "Кулаки" : activeWeapon == WeaponSlot.Bat ? "Бита" : $"ПМ ({pistolAmmo}/{pistolReserve})";
+
         private void OnGUI()
         {
-            string wName = activeWeapon == WeaponSlot.Fists ? "Кулаки" : activeWeapon == WeaponSlot.Bat ? "Бита" : $"ПМ ({pistolAmmo}/{pistolReserve})";
-            string authColor = authority >= AuthorityRespectThreshold ? "#8bc34a" : "#ff9800";
-            string authTitle = authority >= AuthorityRespectThreshold ? "Уважаемый" : "Без авторитета (<65)";
-            string timeStr = WeatherAndTimeSystem.Instance != null ? $" • {WeatherAndTimeSystem.Instance.GetFormattedTime()} ({WeatherAndTimeSystem.Instance.GetWeatherName()})" : "";
-            GUI.Box(new Rect(14, 14, 415, 108), "");
-            GUI.Label(new Rect(24, 20, 395, 22), $"<b>{GetDistrictName(transform.position)}{timeStr}</b> | HP: {Mathf.RoundToInt(health)} | {moneyBYN} BYN");
-            GUI.Label(new Rect(24, 42, 350, 22), $"<color={authColor}><b>Авторитет: {authority}/{MaxAuthority}</b></color> ({authTitle})");
-            GUI.Label(new Rect(24, 64, 350, 22), $"Оружие [1-3]: <b>{wName}</b> | ЛКМ — удар | V — уворот");
-            GUI.Label(new Rect(24, 86, 350, 22), currentCar != null
-                ? $"Скорость: {Mathf.RoundToInt(currentCar.CurrentSpeedKmh)} км/ч | Места: {1 + currentCar.passengers.Count}/{1 + currentCar.MaxPassengers} | G — посадить | F — выйти"
-                : "P/Tab — телефон | E — диалог | F — авто | ПКМ — камера");
+            if (GTAModernUI.Instance == null)
+            {
+                string wName = GetWeaponLabel();
+                string authColor = authority >= AuthorityRespectThreshold ? "#8bc34a" : "#ff9800";
+                string authTitle = authority >= AuthorityRespectThreshold ? "Уважаемый" : "Без авторитета (<65)";
+                string timeStr = WeatherAndTimeSystem.Instance != null ? $" • {WeatherAndTimeSystem.Instance.GetFormattedTime()} ({WeatherAndTimeSystem.Instance.GetWeatherName()})" : "";
+                GUI.Box(new Rect(14, 14, 415, 108), "");
+                GUI.Label(new Rect(24, 20, 395, 22), $"<b>{GetDistrictName(transform.position)}{timeStr}</b> | HP: {Mathf.RoundToInt(health)} | {moneyBYN} BYN");
+                GUI.Label(new Rect(24, 42, 350, 22), $"<color={authColor}><b>Авторитет: {authority}/{MaxAuthority}</b></color> ({authTitle})");
+                GUI.Label(new Rect(24, 64, 350, 22), $"Оружие [1-3]: <b>{wName}</b> | ЛКМ — удар | V — уворот");
+                GUI.Label(new Rect(24, 86, 350, 22), currentCar != null
+                    ? $"Скорость: {Mathf.RoundToInt(currentCar.CurrentSpeedKmh)} км/ч | Места: {1 + currentCar.passengers.Count}/{1 + currentCar.MaxPassengers} | G — посадить | F — выйти"
+                    : "P/Tab — телефон | E — диалог | F — авто | ПКМ — камера");
+            }
 
             if (!string.IsNullOrEmpty(activeHarassWarning) && harassWarningTimer > 0f)
             {
@@ -603,7 +608,7 @@ namespace BaranovichiGTA
                 GUI.Label(new Rect(Screen.width * 0.5f - 238, Screen.height - 127, 476, 26), $"<color=#ffeb3b><b>{activeHarassWarning}</b></color>");
             }
 
-            if (police != null && police.wantedLevel > 0)
+            if (GTAModernUI.Instance == null && police != null && police.wantedLevel > 0)
             {
                 GUI.Box(new Rect(Screen.width - 260, 14, 246, police.isHiddenFromPolice ? 66 : 42), "");
                 string stars = new string('★', police.wantedLevel);

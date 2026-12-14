@@ -64,7 +64,7 @@ namespace BaranovichiGTA
             var tmGo = new GameObject("PsychWard_Sign");
             tmGo.transform.SetParent(pw, false);
             tmGo.transform.localPosition = new Vector3(0f, 8.6f, -7.2f);
-            tmGo.transform.localRotation = Quaternion.Euler(0, 180f, 0);
+            tmGo.transform.localRotation = Quaternion.identity;
             var tm = tmGo.AddComponent<TextMesh>();
             tm.text = "ПСИХБОЛЬНИЦА №1";
             tm.characterSize = 0.085f;

@@ -78,28 +78,29 @@ namespace BaranovichiGTA
                 float kL = isRunning ? Mathf.Clamp01(c * 0.7f + 0.35f) * 72f : Mathf.Max(0f, c) * 38f;
                 float kR = isRunning ? Mathf.Clamp01(-c * 0.7f + 0.35f) * 72f : Mathf.Max(0f, -c) * 38f;
 
-                if (legL != null) legL.localRotation = Quaternion.Euler(s * legAmp, 0f, 0f);
-                if (legR != null) legR.localRotation = Quaternion.Euler(-s * legAmp, 0f, 0f);
-                if (kneeL != null) kneeL.localRotation = Quaternion.Euler(kL, 0f, 0f);
-                if (kneeR != null) kneeR.localRotation = Quaternion.Euler(kR, 0f, 0f);
+                float blend = Time.deltaTime * 16f;
+                if (legL != null) legL.localRotation = Quaternion.Slerp(legL.localRotation, Quaternion.Euler(s * legAmp, 0f, 0f), blend);
+                if (legR != null) legR.localRotation = Quaternion.Slerp(legR.localRotation, Quaternion.Euler(-s * legAmp, 0f, 0f), blend);
+                if (kneeL != null) kneeL.localRotation = Quaternion.Slerp(kneeL.localRotation, Quaternion.Euler(kL, 0f, 0f), blend);
+                if (kneeR != null) kneeR.localRotation = Quaternion.Slerp(kneeR.localRotation, Quaternion.Euler(kR, 0f, 0f), blend);
 
                 // Согнутые в локтях руки при беге, расслабленные при ходьбе
                 float elbowBase = isRunning ? -82f : -16f;
-                if (armL != null) armL.localRotation = Quaternion.Euler(-s * armAmp, 0f, 6f);
-                if (elbowL != null) elbowL.localRotation = Quaternion.Euler(elbowBase - Mathf.Max(0f, s) * 18f, 0f, 0f);
+                if (armL != null) armL.localRotation = Quaternion.Slerp(armL.localRotation, Quaternion.Euler(-s * armAmp, 0f, 6f), blend);
+                if (elbowL != null) elbowL.localRotation = Quaternion.Slerp(elbowL.localRotation, Quaternion.Euler(elbowBase - Mathf.Max(0f, s) * 18f, 0f, 0f), blend);
 
-                if (armR != null && punchTimer <= 0f) armR.localRotation = Quaternion.Euler(s * armAmp, 0f, -6f);
-                if (elbowR != null && punchTimer <= 0f) elbowR.localRotation = Quaternion.Euler(elbowBase - Mathf.Max(0f, -s) * 18f, 0f, 0f);
+                if (armR != null && punchTimer <= 0f) armR.localRotation = Quaternion.Slerp(armR.localRotation, Quaternion.Euler(s * armAmp, 0f, -6f), blend);
+                if (elbowR != null && punchTimer <= 0f) elbowR.localRotation = Quaternion.Slerp(elbowR.localRotation, Quaternion.Euler(elbowBase - Mathf.Max(0f, -s) * 18f, 0f, 0f), blend);
 
                 if (torso != null)
                 {
                     float lean = isRunning ? 14f : 4f;
-                    torso.localRotation = Quaternion.Euler(lean, s * (isRunning ? 9f : 4.5f), -s * 2.5f);
+                    torso.localRotation = Quaternion.Slerp(torso.localRotation, Quaternion.Euler(lean, s * (isRunning ? 9f : 4.5f), -s * 2.5f), blend);
                 }
                 if (visualRoot != null)
                 {
                     float bob = Mathf.Abs(c) * (isRunning ? 0.055f : 0.025f);
-                    visualRoot.localPosition = new Vector3(0f, bob, 0f);
+                    visualRoot.localPosition = Vector3.Lerp(visualRoot.localPosition, new Vector3(0f, bob, 0f), blend);
                 }
             }
             else

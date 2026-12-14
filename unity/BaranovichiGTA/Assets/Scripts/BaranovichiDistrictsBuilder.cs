@@ -470,7 +470,8 @@ namespace BaranovichiGTA
             var go = new GameObject("SignText_" + text);
             go.transform.SetParent(parent, false);
             go.transform.localPosition = localPos;
-            go.transform.localRotation = rot;
+            // TextMesh в Unity читается со стороны -Z, поэтому разворачиваем на 180° относительно переданного вектора фасада
+            go.transform.localRotation = rot * Quaternion.Euler(0f, 180f, 0f);
             var tm = go.AddComponent<TextMesh>();
             tm.text = text;
             tm.characterSize = charSize;
