@@ -9,94 +9,158 @@
 <body>
   <canvas id="game"></canvas>
 
+  <!-- Экран загрузки с гербом Барановичей -->
   <div id="loading">
+    <div class="crest-wrap">
+      <svg class="crest" viewBox="0 0 120 140" xmlns="http://www.w3.org/2000/svg">
+        <path d="M10 10 H110 V88 C110 116 60 132 60 132 C60 132 10 116 10 88 Z" fill="#b71c1c" stroke="#ffd54f" stroke-width="4"/>
+        <path d="M12 88 H108 C104 114 60 129 60 129 C60 129 16 114 12 88 Z" fill="#2e7d32"/>
+        <!-- Золотой паровоз -->
+        <g fill="#ffd54f">
+          <rect x="28" y="44" width="44" height="22" rx="3"/>
+          <rect x="64" y="34" width="22" height="32" rx="2"/>
+          <rect x="34" y="28" width="9" height="16"/>
+          <polygon points="28,66 20,72 32,72"/>
+          <circle cx="38" cy="70" r="6" fill="#ffca28" stroke="#5d4037" stroke-width="2"/>
+          <circle cx="54" cy="70" r="6" fill="#ffca28" stroke="#5d4037" stroke-width="2"/>
+          <circle cx="74" cy="70" r="7" fill="#ffca28" stroke="#5d4037" stroke-width="2"/>
+        </g>
+        <!-- Половина золотой шестерни -->
+        <path d="M36 112 A24 24 0 0 1 84 112 Z" fill="#ffd54f"/>
+        <circle cx="60" cy="112" r="9" fill="#2e7d32"/>
+      </svg>
+    </div>
     <h1>GTA <span>KRIMINAL</span> BELARUS</h1>
+    <div class="city-badge">БАРАНОВИЧИ • ОСН. 1871</div>
     <p id="loading-text">Загрузка Барановичей...</p>
     <div class="bar"><div id="loading-bar"></div></div>
   </div>
 
+  <!-- Главное меню -->
   <div id="start" class="hidden">
-    <h1>GTA <span>KRIMINAL</span> BELARUS</h1>
-    <h2>Барановичи • Данил Мельник</h2>
-    <button id="play">ИГРАТЬ</button>
-    <button id="replay-cutscene" class="hidden">КАТ-СЦЕНА (ТУАЛЕТ)</button>
-    <div class="controls">
-      <div><b>WASD</b> — ходьба / езда</div>
-      <div><b>Shift</b> — бег</div>
-      <div><b>Пробел</b> — прыжок / ручник</div>
-      <div><b>F</b> — сесть / выйти из машины</div>
-      <div><b>E</b> — поговорить / Евроопт / СТО / АЗС</div>
-      <div><b>H</b> — аптечка (+45 HP за 25 BYN)</div>
-      <div><b>V / Клик</b> — удар (кулак / бита)</div>
-      <div><b>T</b> — таксовать (в машине)</div>
-      <div><b>Shift</b> — бег / Нитро (в СТО)</div>
-      <div><b>1 / 2 / 3</b> — вызвать 102 / 103 / 101</div>
-      <div><b>M</b> — карта / поставить GPS-метку</div>
-      <div><b>P / Tab</b> — смартфон (ОПГ, тачка, радио)</div>
-      <div><b>Мышь / Esc</b> — камера / пауза</div>
+    <div class="menu-card">
+      <div class="menu-header">
+        <svg class="crest small" viewBox="0 0 120 140" xmlns="http://www.w3.org/2000/svg">
+          <path d="M10 10 H110 V88 C110 116 60 132 60 132 C60 132 10 116 10 88 Z" fill="#b71c1c" stroke="#ffd54f" stroke-width="5"/>
+          <path d="M12 88 H108 C104 114 60 129 60 129 C60 129 16 114 12 88 Z" fill="#2e7d32"/>
+          <rect x="28" y="44" width="44" height="22" rx="3" fill="#ffd54f"/>
+          <rect x="64" y="34" width="22" height="32" rx="2" fill="#ffd54f"/>
+          <rect x="34" y="28" width="9" height="16" fill="#ffd54f"/>
+          <circle cx="38" cy="70" r="6" fill="#ffca28"/><circle cx="54" cy="70" r="6" fill="#ffca28"/><circle cx="74" cy="70" r="7" fill="#ffca28"/>
+          <path d="M36 112 A24 24 0 0 1 84 112 Z" fill="#ffd54f"/>
+        </svg>
+        <div>
+          <h1>GTA <span>KRIMINAL</span> BELARUS</h1>
+          <h2>Барановичи • Данил Мельник</h2>
+        </div>
+      </div>
+
+      <div class="menu-actions">
+        <button id="play">ИГРАТЬ</button>
+        <button id="replay-cutscene" class="hidden">КАТ-СЦЕНА (ТУАЛЕТ)</button>
+      </div>
+
+      <div class="controls">
+        <div><b>WASD</b> <span>Ходьба / Езда</span></div>
+        <div><b>Shift</b> <span>Бег / Нитро NOS</span></div>
+        <div><b>Пробел</b> <span>Прыжок / Ручник</span></div>
+        <div><b>F</b> <span>Транспорт (Авто / Велик / Самокат)</span></div>
+        <div><b>E</b> <span>Диалог / Евроопт / СТО / АЗС</span></div>
+        <div><b>V / ЛКМ</b> <span>Удар (Кулак / Бита)</span></div>
+        <div><b>P / Tab</b> <span>Смартфон (ОПГ, Бумер, Радио)</span></div>
+        <div><b>M</b> <span>Карта и GPS-метки</span></div>
+        <div><b>T / H</b> <span>Такси / Аптечка (+45 HP)</span></div>
+        <div><b>1 / 2 / 3</b> <span>Вызов 102 / 103 / 101</span></div>
+      </div>
     </div>
   </div>
 
+  <!-- Современный HUD -->
   <div id="hud" class="hidden">
-    <div id="stats">
-      <div class="hp-wrap"><div id="hp-bar"></div><span id="hp-text">100 HP</span></div>
-      <div id="money">120 BYN</div>
-      <div id="wanted"></div>
-      <div id="dispatch-bar"><b>1</b> Милиция &nbsp; <b>2</b> Скорая &nbsp; <b>3</b> МЧС</div>
+    <div id="stats" class="glass-panel">
+      <div class="stats-row">
+        <span class="stat-icon">❤</span>
+        <div class="hp-wrap"><div id="hp-bar"></div><span id="hp-text">100 HP</span></div>
+      </div>
+      <div class="stats-meta">
+        <div id="wanted"></div>
+        <div id="money">120 BYN</div>
+      </div>
+      <div id="dispatch-bar">
+        <span><b>1</b> 102</span>
+        <span><b>2</b> 103</span>
+        <span><b>3</b> 101</span>
+        <span><b>P</b> Телефон</span>
+        <span><b>H</b> Хил</span>
+      </div>
     </div>
-    <div id="location">
+
+    <div id="location" class="glass-panel">
       <div id="street"></div>
       <div id="district"></div>
     </div>
-    <canvas id="minimap" width="220" height="220"></canvas>
-    <div id="speed" class="hidden">
-      <span id="gear-badge">N</span>
-      <span id="speed-value">0</span> км/ч
-      <div id="fuel-text">Бензин: 100%</div>
-      <div id="rpm-wrap"><div id="rpm-bar"></div></div>
+
+    <div class="minimap-shell">
+      <canvas id="minimap" width="220" height="220"></canvas>
+      <div class="minimap-tag">GPS • 1-BY</div>
     </div>
+
+    <div id="speed" class="glass-panel hidden">
+      <div class="speed-top">
+        <span id="gear-badge">N</span>
+        <span id="speed-value">0</span>
+        <span class="speed-unit">км/ч</span>
+      </div>
+      <div id="rpm-wrap"><div id="rpm-bar"></div></div>
+      <div id="fuel-text">Бензин: 100%</div>
+    </div>
+
     <div id="district-banner" class="hidden"></div>
     <div id="hint" class="hidden"></div>
   </div>
 
-  <div id="dialog" class="hidden">
+  <!-- Диалоговое окно -->
+  <div id="dialog" class="glass-panel hidden">
     <div class="dialog-head">
       <span id="dialog-name">Имя</span>
       <span id="dialog-role">Роль</span>
     </div>
     <div id="dialog-text">...</div>
     <div id="dialog-options"></div>
-    <div class="dialog-foot">Нажми 1–4 или кликни для ответа • Esc — закрыть</div>
+    <div class="dialog-foot">Клавиши 1–4 или клик • Esc — закрыть</div>
   </div>
 
+  <!-- Смартфон -->
+  <div id="phone" class="hidden">
+    <div class="phone-notch"></div>
+    <div class="phone-top"><span>A1 BY 4G</span><span>БАРАНОВИЧИ</span><span>100%</span></div>
+    <div id="phone-status">120 BYN • ОПГ: 0</div>
+    <div id="phone-msg">Данил Мельник • На связи</div>
+    <div class="phone-grid">
+      <button id="ph-car">🚗 Бумер (35 BYN)</button>
+      <button id="ph-opg">👊 ОПГ +2 (40 BYN)</button>
+      <button id="ph-bribe">🕵️ Решала ГОВД</button>
+      <button id="ph-taxi">🚕 Такси / Бомбила</button>
+      <button id="ph-102">🚓 102 Милиция</button>
+      <button id="ph-103">🚑 103 Скорая</button>
+      <button id="ph-101">🚒 101 МЧС</button>
+      <button id="ph-time">🌗 Время суток</button>
+      <button id="ph-radio">📻 Радио FM</button>
+      <button id="ph-station">🎵 Волна FM</button>
+    </div>
+    <button id="ph-close">Убрать телефон (P)</button>
+  </div>
+
+  <!-- Кат-сцена -->
   <div id="cutscene" class="hidden">
     <div class="letterbox top"></div>
     <div class="letterbox bottom"></div>
     <div id="cutscene-vignette"></div>
-    <div id="cutscene-title" class="hidden">ПОДСКОЛЬЗНУЛСЯ</div>
+    <div id="cutscene-title" class="hidden">ПОТРАЧЕНО В УНИТАЗЕ</div>
     <div id="cutscene-titlesub" class="hidden">Так началась криминальная история Барановичей...</div>
     <div id="cutscene-sub"></div>
     <div id="cutscene-skip">Пробел / Enter — пропустить</div>
     <div id="cutscene-fade"></div>
-  </div>
-
-  <div id="phone" class="hidden">
-    <div class="phone-top"><span>A1 BY 4G</span><span>100%</span></div>
-    <div id="phone-status">120 BYN • ОПГ: 0</div>
-    <div id="phone-msg">Данил Мельник • Барановичи</div>
-    <div class="phone-grid">
-      <button id="ph-car">Доставка Бумера (35 BYN)</button>
-      <button id="ph-opg">Сходка ОПГ +2 (40 BYN)</button>
-      <button id="ph-bribe">Решала ГОВД (Снять ★)</button>
-      <button id="ph-taxi">Такси / Бомбила</button>
-      <button id="ph-102">102 Милиция</button>
-      <button id="ph-103">103 Скорая</button>
-      <button id="ph-101">101 МЧС</button>
-      <button id="ph-time">Время: День/Закат/Ночь</button>
-      <button id="ph-radio">Радио: Вкл/Выкл</button>
-      <button id="ph-station">Волна FM</button>
-    </div>
-    <button id="ph-close">Убрать телефон (P)</button>
   </div>
 
   <canvas id="bigmap" class="hidden"></canvas>
