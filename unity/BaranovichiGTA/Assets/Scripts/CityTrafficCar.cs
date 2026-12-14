@@ -13,6 +13,7 @@ namespace BaranovichiGTA
         public float laneOffset = 1.8f;
         public int edgeCode = 2;
         public float cruiseSpeed = 10.5f;
+        public bool isRecklessDriver = false;
 
         private CarPhysicsController ctrl;
         private Rigidbody rb;
@@ -21,11 +22,14 @@ namespace BaranovichiGTA
         private float overtakeTimer = 0f;
         private float overtakeSign = -1f;
         private float crashedTimer = 0f;
+        private float pedHitCooldown = 0f;
 
         private void Awake()
         {
             ctrl = GetComponent<CarPhysicsController>();
             rb = GetComponent<Rigidbody>();
+            isRecklessDriver = Random.value < 0.28f;
+            if (isRecklessDriver) cruiseSpeed *= 1.18f;
         }
 
         public void OnCrashed(float duration)
@@ -79,9 +83,15 @@ namespace BaranovichiGTA
                             blockedByCar = true;
                         }
                     }
-                    else if (hit.collider.GetComponentInParent<BaranovichiNPC>() != null)
+                    else
                     {
-                        mustStop = true;
+                        var hitNpc = hit.collider.GetComponentInParent<BaranovichiNPC>();
+                        if (hitNpc != null)
+                        {
+                            // Лихачи (~28%) не тормозят перед пешеходами и даже могут слегка вильнуть в их сторону
+                            if (!isRecklessDriver) mustStop = true;
+                            else goal = Vector3.Lerp(goal, hitNpc.transform.position, 0.45f);
+                        }
                     }
                 }
             }
@@ -145,22 +155,61 @@ namespace BaranovichiGTA
                 stuckTimer = 0f;
             }
 
+            if (pedHitCooldown > 0f) pedHitCooldown -= Time.deltaTime;
             if (!mustStop)
             {
                 float spd = overtakeTimer > 0f ? cruiseSpeed * 1.15f : cruiseSpeed;
                 Vector3 nextPos = transform.position + transform.forward * (spd * Time.deltaTime);
-                float hNow = BaranovichiCityLoader.SampleTerrainHeight(nextPos.x, nextPos.z) + 0.14f;
-                nextPos.y = hNow;
+                float tSeg = Mathf.Clamp01(proj / Mathf.Max(1f, len));
+                float bridgeY = Mathf.Lerp(currentNode.pos.y, targetNode.pos.y, tSeg) + 0.14f;
+                float terrainY = BaranovichiCityLoader.SampleTerrainHeight(nextPos.x, nextPos.z) + 0.14f;
+                bool onBridge = bridgeY > terrainY + 0.35f;
+                nextPos.y = onBridge ? bridgeY : terrainY;
                 transform.position = nextPos;
+
+                // Реальное сбитие пешеходов и игрока трафик-машиной (т.к. kinematic RB не вызывает OnCollisionEnter на статичных коллайдерах)
+                if (spd > 3.5f && pedHitCooldown <= 0f)
+                {
+                    var hits = Physics.OverlapSphere(transform.position + transform.forward * 1.35f + Vector3.up * 0.8f, 1.35f);
+                    for (int h = 0; h < hits.Length; h++)
+                    {
+                        var col = hits[h];
+                        if (col.transform.root == transform) continue;
+                        var npc = col.GetComponentInParent<BaranovichiNPC>();
+                        if (npc != null && npc.health > 0f && npc.boardedCar == null)
+                        {
+                            pedHitCooldown = 0.45f;
+                            npc.TakeDamage(Random.Range(55f, 110f), transform.forward * 4.5f + Vector3.up * 0.5f);
+                            break;
+                        }
+                        var danil = col.GetComponentInParent<DanilController>();
+                        if (danil != null && !danil.IsInCar)
+                        {
+                            pedHitCooldown = 0.9f;
+                            danil.health = Mathf.Max(0f, danil.health - 16f);
+                            BaranovichiAudioSystem.Instance?.PlayCrash(0.6f);
+                            break;
+                        }
+                    }
+                }
 
                 Vector3 toGoal = goal - transform.position;
                 toGoal.y = 0f;
                 if (toGoal.sqrMagnitude > 0.1f)
                 {
                     Vector3 fwdFlat = toGoal.normalized;
-                    float hFront = BaranovichiCityLoader.SampleTerrainHeight(nextPos.x + fwdFlat.x * 1.8f, nextPos.z + fwdFlat.z * 1.8f);
-                    float hBack = BaranovichiCityLoader.SampleTerrainHeight(nextPos.x - fwdFlat.x * 1.8f, nextPos.z - fwdFlat.z * 1.8f);
-                    Vector3 slopeFwd = new Vector3(fwdFlat.x, (hFront - hBack) / 3.6f, fwdFlat.z).normalized;
+                    float slopeY;
+                    if (onBridge)
+                    {
+                        slopeY = (targetNode.pos.y - currentNode.pos.y) / Mathf.Max(1f, len);
+                    }
+                    else
+                    {
+                        float hFront = BaranovichiCityLoader.SampleTerrainHeight(nextPos.x + fwdFlat.x * 1.8f, nextPos.z + fwdFlat.z * 1.8f);
+                        float hBack = BaranovichiCityLoader.SampleTerrainHeight(nextPos.x - fwdFlat.x * 1.8f, nextPos.z - fwdFlat.z * 1.8f);
+                        slopeY = (hFront - hBack) / 3.6f;
+                    }
+                    Vector3 slopeFwd = new Vector3(fwdFlat.x, slopeY, fwdFlat.z).normalized;
                     Quaternion want = Quaternion.LookRotation(slopeFwd, Vector3.up);
                     transform.rotation = Quaternion.Slerp(transform.rotation, want, Time.deltaTime * 5.5f);
                 }

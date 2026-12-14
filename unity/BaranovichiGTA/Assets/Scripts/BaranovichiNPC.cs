@@ -3,15 +3,21 @@ using UnityEngine;
 namespace BaranovichiGTA
 {
     public enum NPCRole { Civil, Police, Medic, Fire, Military, OPG }
+    public enum NPCLifeArchetype { None, Alkoholic, Gopnik, Worker, Pensioner, Student, Businessman }
     public enum HarassAction { None, WindingUpSpit, WindingUpPee, Peeing }
 
     /// <summary>
-    /// Умный NPC Барановичей в Unity: ходит строго по тротуарам вдоль RoadSegments,
-    /// переходит дорогу на перекрёстках, уступает машинам и следует за игроком (ОПГ / ППС).
+    /// Умный NPC Барановичей в Unity: имеет личную жизнь (архетип, имя, занятие),
+    /// ходит по тротуарам вдоль RoadSegments, уступает или шатается у дороги и следует за игроком (ОПГ / ППС).
     /// </summary>
     public class BaranovichiNPC : MonoBehaviour
     {
         public NPCRole role = NPCRole.Civil;
+        public NPCLifeArchetype archetype = NPCLifeArchetype.None;
+        public string npcName = "";
+        public string currentActivity = "";
+        public bool recruitedAttempted = false;
+        public bool helpedByPlayer = false;
         public float health = 100f;
         public float walkSpeed = 2.1f;
         public bool isHostile = false;
@@ -36,6 +42,17 @@ namespace BaranovichiGTA
         private float harassCooldown = 0f;
         private Vector3 harassAimPos = Vector3.zero;
         private GameObject harassEffectObj = null;
+        private float lifePauseTimer = 0f;
+        private float lifeNextPauseCooldown = 8f;
+        private float staggerPhase = 0f;
+
+        private static readonly string[] AlkoholicNames = { "Вася Стакан", "Толик с Северного", "Дядя Гена", "Боря Чекушка", "Михась Хмель" };
+        private static readonly string[] GopnikNames = { "Санёк Барановичский", "Дима Кастет", "Кирюха Текстильный", "Вован Спортивный", "Жэка Гаражи" };
+        private static readonly string[] WorkerNames = { "Сергей Токарь", "Игорь БПХО", "Михалыч Смена", "Андрей Сварщик", "Виктор Стройтрест" };
+        private static readonly string[] PensionerNames = { "Баба Зина", "Дед Петрович", "Тётя Валя", "Иван Иванович", "Галина Степановна" };
+        private static readonly string[] StudentNames = { "Артём БарГУ", "Макс Общага", "Катя Первокурсница", "Денис Сессия", "Влад АйТи" };
+        private static readonly string[] BusinessmanNames = { "Олег ИП", "Виктор СТО", "Руслан Евроопт", "Павел Автохаус", "Илья Кофейня" };
+        private static readonly string[] ServiceNames = { "Сержант Ковалёв", "Лейтенант Жук", "Фельдшер Оксана", "Спасатель МЧС", "Боец ОПГ" };
 
         private void Start()
         {
@@ -56,7 +73,96 @@ namespace BaranovichiGTA
             walkDir = Random.value < 0.5f ? 1 : -1;
             sidewalkSide = Random.value < 0.5f ? 1 : -1;
             harassCooldown = Random.Range(5f, 16f);
+            staggerPhase = Random.Range(0f, 6.28f);
+            lifeNextPauseCooldown = Random.Range(6f, 16f);
+            InitPersonalLife();
             PickNearestSegment();
+        }
+
+        private void InitPersonalLife()
+        {
+            if (role != NPCRole.Civil)
+            {
+                archetype = NPCLifeArchetype.None;
+                if (string.IsNullOrEmpty(npcName))
+                {
+                    if (role == NPCRole.Police) npcName = ServiceNames[Random.Range(0, 2)];
+                    else if (role == NPCRole.Medic) npcName = ServiceNames[2];
+                    else if (role == NPCRole.Fire) npcName = ServiceNames[3];
+                    else npcName = ServiceNames[4];
+                }
+                if (string.IsNullOrEmpty(currentActivity))
+                {
+                    currentActivity = role == NPCRole.Police ? "Патрулирует район"
+                        : role == NPCRole.Medic ? "Дежурит на вызове 103"
+                        : role == NPCRole.Fire ? "На посту МЧС"
+                        : "Прикрывает Данила";
+                }
+                return;
+            }
+
+            if (archetype == NPCLifeArchetype.None)
+            {
+                float r = Random.value;
+                if (r < 0.22f) archetype = NPCLifeArchetype.Alkoholic;
+                else if (r < 0.42f) archetype = NPCLifeArchetype.Gopnik;
+                else if (r < 0.62f) archetype = NPCLifeArchetype.Worker;
+                else if (r < 0.78f) archetype = NPCLifeArchetype.Pensioner;
+                else if (r < 0.91f) archetype = NPCLifeArchetype.Student;
+                else archetype = NPCLifeArchetype.Businessman;
+            }
+
+            switch (archetype)
+            {
+                case NPCLifeArchetype.Alkoholic:
+                    if (string.IsNullOrEmpty(npcName)) npcName = AlkoholicNames[Random.Range(0, AlkoholicNames.Length)];
+                    walkSpeed = Random.Range(1.25f, 1.55f);
+                    currentActivity = Random.value < 0.5f ? "Идёт за чекушкой в Копеечку" : "Ищет собутыльника во дворе";
+                    break;
+                case NPCLifeArchetype.Gopnik:
+                    if (string.IsNullOrEmpty(npcName)) npcName = GopnikNames[Random.Range(0, GopnikNames.Length)];
+                    walkSpeed = Random.Range(2.05f, 2.35f);
+                    currentActivity = Random.value < 0.5f ? "Держит район с пацанами" : "Идёт на турники";
+                    break;
+                case NPCLifeArchetype.Worker:
+                    if (string.IsNullOrEmpty(npcName)) npcName = WorkerNames[Random.Range(0, WorkerNames.Length)];
+                    walkSpeed = Random.Range(2.2f, 2.5f);
+                    currentActivity = Random.value < 0.5f ? "Спешит со смены на БПХО" : "Идёт домой к семье";
+                    break;
+                case NPCLifeArchetype.Pensioner:
+                    if (string.IsNullOrEmpty(npcName)) npcName = PensionerNames[Random.Range(0, PensionerNames.Length)];
+                    walkSpeed = Random.Range(1.35f, 1.6f);
+                    currentActivity = Random.value < 0.5f ? "Идёт на почту за пенсией" : "Несёт продукты с рынка";
+                    break;
+                case NPCLifeArchetype.Student:
+                    if (string.IsNullOrEmpty(npcName)) npcName = StudentNames[Random.Range(0, StudentNames.Length)];
+                    walkSpeed = Random.Range(2.3f, 2.65f);
+                    currentActivity = Random.value < 0.5f ? "Опаздывает на пары в БарГУ" : "Залипает в тиктоке по пути";
+                    break;
+                case NPCLifeArchetype.Businessman:
+                    if (string.IsNullOrEmpty(npcName)) npcName = BusinessmanNames[Random.Range(0, BusinessmanNames.Length)];
+                    walkSpeed = Random.Range(2.4f, 2.75f);
+                    currentActivity = Random.value < 0.5f ? "Решает дела по бизнесу" : "Спешит на встречу в Центр";
+                    break;
+            }
+        }
+
+        public string GetDisplayRole()
+        {
+            if (role == NPCRole.Police) return "Милиция ГОВД";
+            if (role == NPCRole.Medic) return "Скорая 103";
+            if (role == NPCRole.Fire) return "МЧС 101";
+            if (role == NPCRole.OPG) return "Боец ОПГ";
+            switch (archetype)
+            {
+                case NPCLifeArchetype.Alkoholic: return "Местный алкаш";
+                case NPCLifeArchetype.Gopnik: return "Районный пацан";
+                case NPCLifeArchetype.Worker: return "Работяга";
+                case NPCLifeArchetype.Pensioner: return "Пенсионер";
+                case NPCLifeArchetype.Student: return "Студент БарГУ";
+                case NPCLifeArchetype.Businessman: return "Предприниматель";
+                default: return "Житель Барановичей";
+            }
         }
 
         public void RelocateTo(Vector3 pos)
@@ -238,8 +344,9 @@ namespace BaranovichiGTA
                 isHostile = false;
             }
 
-            // Пока авторитет < 65, уличные NPC могут харкать, сцать или лезть в драку на Данила
-            if (role == NPCRole.Civil && player != null && playerCtrl != null && !playerCtrl.IsInCar && playerCtrl.authority < DanilController.AuthorityRespectThreshold)
+            // Пока авторитет < 65, гопники и алкаши могут харкать, сцать или лезть в драку на Данила
+            if (role == NPCRole.Civil && (archetype == NPCLifeArchetype.Gopnik || archetype == NPCLifeArchetype.Alkoholic)
+                && player != null && playerCtrl != null && !playerCtrl.IsInCar && playerCtrl.authority < DanilController.AuthorityRespectThreshold)
             {
                 if (UpdateStreetHarassment()) return;
             }
@@ -310,9 +417,32 @@ namespace BaranovichiGTA
             Vector3 right = new Vector3(u.z, 0f, -u.x);
 
             float lookT = Mathf.Clamp01(segT + walkDir * (4.5f / len));
-            float sideDist = seg.width * 0.5f + 1.85f;
+            float sideDist = seg.isBridge
+                ? Mathf.Max(0.75f, seg.width * 0.5f - 0.85f)
+                : seg.width * 0.5f + 1.85f;
+
+            // Личная жизнь: алкаши шатаются и могут выходить ближе к дороге или останавливаться "попить"
+            if (archetype == NPCLifeArchetype.Alkoholic)
+            {
+                if (lifePauseTimer > 0f)
+                {
+                    lifePauseTimer -= Time.deltaTime;
+                    if (anim != null) anim.currentSpeed = 0f;
+                    return;
+                }
+                lifeNextPauseCooldown -= Time.deltaTime;
+                if (lifeNextPauseCooldown <= 0f)
+                {
+                    lifePauseTimer = Random.Range(2.0f, 4.2f);
+                    lifeNextPauseCooldown = Random.Range(9f, 18f);
+                    return;
+                }
+                sideDist += Mathf.Sin(Time.time * 2.1f + staggerPhase) * (seg.isBridge ? 0.65f : 2.1f);
+                if (seg.isBridge) sideDist = Mathf.Clamp(sideDist, 0.4f, Mathf.Max(0.6f, seg.width * 0.5f - 0.45f));
+            }
+
             Vector3 target = Vector3.Lerp(seg.a, seg.b, lookT) + right * (sidewalkSide * sideDist);
-            target = EnsureOffRoad(target);
+            if (!seg.isBridge && archetype != NPCLifeArchetype.Alkoholic) target = EnsureOffRoad(target);
             target.y = transform.position.y;
 
             // Пропускаем едущие рядом машины
@@ -325,7 +455,8 @@ namespace BaranovichiGTA
                 }
             }
 
-            MoveTowards(target, walkSpeed);
+            float bridgeDeckY = Mathf.Lerp(seg.a.y, seg.b.y, segT) + 0.16f;
+            MoveTowards(target, walkSpeed, seg.isBridge, bridgeDeckY);
             if (anim != null) anim.currentSpeed = walkSpeed;
 
             segT = Mathf.Clamp01(Vector3.Dot(transform.position - seg.a, dir) / (len * len));
@@ -364,6 +495,7 @@ namespace BaranovichiGTA
             for (int i = 0; i < segs.Count; i++)
             {
                 var s = segs[i];
+                if (s.isBridge) continue;
                 Vector3 ab = s.b - s.a;
                 ab.y = 0f;
                 float l2 = ab.sqrMagnitude;
@@ -383,7 +515,7 @@ namespace BaranovichiGTA
             return pos;
         }
 
-        private void MoveTowards(Vector3 target, float speed)
+        private void MoveTowards(Vector3 target, float speed, bool onBridge = false, float bridgeY = 0f)
         {
             Vector3 diff = target - transform.position;
             diff.y = 0f;
@@ -391,7 +523,19 @@ namespace BaranovichiGTA
             Vector3 moveDir = diff.normalized;
             transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(moveDir), Time.deltaTime * 8f);
             Vector3 nextPos = transform.position + moveDir * (speed * Time.deltaTime);
-            nextPos.y = BaranovichiCityLoader.SampleTerrainHeight(nextPos.x, nextPos.z) + 0.16f;
+            if (onBridge)
+            {
+                nextPos.y = Mathf.MoveTowards(transform.position.y, bridgeY, 6f * Time.deltaTime);
+            }
+            else if (Physics.Raycast(new Vector3(nextPos.x, transform.position.y + 1.8f, nextPos.z), Vector3.down, out RaycastHit rh, 4.2f)
+                     && rh.collider.gameObject.name == "Roads_Mesh")
+            {
+                nextPos.y = rh.point.y + 0.16f;
+            }
+            else
+            {
+                nextPos.y = BaranovichiCityLoader.SampleTerrainHeight(nextPos.x, nextPos.z) + 0.16f;
+            }
             transform.position = nextPos;
         }
 

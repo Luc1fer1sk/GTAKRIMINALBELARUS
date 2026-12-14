@@ -38,6 +38,7 @@ namespace BaranovichiGTA
             public Vector3 b;
             public float width;
             public int code;
+            public bool isBridge;
         }
 
         public class RoadNode
@@ -609,6 +610,8 @@ namespace BaranovichiGTA
             var bVerts = new List<Vector3>();
             var bTris = new List<int>();
 
+            var bridgeList = new List<(int code, float width, List<Vector2> pts)>();
+
             foreach (var r in roads)
             {
                 int code = (int)r[0];
@@ -631,7 +634,7 @@ namespace BaranovichiGTA
 
                         if (code <= 3 && Vector3.Distance(a, b) > 5f)
                         {
-                            RoadSegments.Add(new RoadSegment { a = a, b = b, width = width, code = code });
+                            RoadSegments.Add(new RoadSegment { a = a, b = b, width = width, code = code, isBridge = false });
                             var na = GetNode(a);
                             var nb = GetNode(b);
                             na.edges.Add((nb, width, code));
@@ -655,65 +658,168 @@ namespace BaranovichiGTA
                 }
                 else
                 {
-                    // Мост с подразделением сегментов, плавными подъёмами, двусторонними перилами и опорами
-                    var raw = new List<Vector2>();
+                    var raw = new List<Vector2>(n);
                     for (int i = 0; i < n; i++) raw.Add(new Vector2(r[4 + 2 * i], -r[4 + 2 * i + 1]));
-                    var dense = new List<Vector2>();
-                    for (int i = 0; i < raw.Count - 1; i++)
+                    bridgeList.Add((code, width, raw));
+                }
+            }
+
+            // Сшиваем смежные фрагменты мостов (например, Полесский путепровод) в единую плавную эстакаду
+            var usedBridge = new bool[bridgeList.Count];
+            var mergedBridges = new List<(int code, float width, List<Vector2> pts)>();
+            for (int i = 0; i < bridgeList.Count; i++)
+            {
+                if (usedBridge[i]) continue;
+                usedBridge[i] = true;
+                var chain = new List<Vector2>(bridgeList[i].pts);
+                int code = bridgeList[i].code;
+                float width = bridgeList[i].width;
+
+                bool extended = true;
+                while (extended)
+                {
+                    extended = false;
+                    for (int j = 0; j < bridgeList.Count; j++)
                     {
-                        float segD = Vector2.Distance(raw[i], raw[i + 1]);
-                        int sub = Mathf.Max(1, Mathf.CeilToInt(segD / 8f));
-                        for (int s = 0; s < sub; s++) dense.Add(Vector2.Lerp(raw[i], raw[i + 1], (float)s / sub));
-                    }
-                    dense.Add(raw[raw.Count - 1]);
-
-                    var pts3 = new List<Vector3>();
-                    float totalLen = 0f;
-                    for (int i = 0; i < dense.Count - 1; i++) totalLen += Vector2.Distance(dense[i], dense[i + 1]);
-                    float maxH = totalLen > 35f ? 5.2f : 2.6f;
-
-                    float acc = 0f;
-                    for (int i = 0; i < dense.Count; i++)
-                    {
-                        if (i > 0) acc += Vector2.Distance(dense[i - 1], dense[i]);
-                        float u = totalLen > 0.01f ? Mathf.Clamp01(acc / totalLen) : 0.5f;
-                        float ramp = Mathf.Min(0.28f, 18f / Mathf.Max(1f, totalLen));
-                        float baseH = SampleTerrainHeight(dense[i].x, dense[i].y);
-                        float y = baseH + maxH;
-                        if (u < ramp) y = baseH + 0.14f + (maxH - 0.14f) * Mathf.Sin((u / ramp) * Mathf.PI * 0.5f);
-                        else if (u > 1f - ramp) y = baseH + 0.14f + (maxH - 0.14f) * Mathf.Sin(((1f - u) / ramp) * Mathf.PI * 0.5f);
-                        pts3.Add(new Vector3(dense[i].x, y, dense[i].y));
-                    }
-
-                    for (int i = 0; i < pts3.Count - 1; i++)
-                    {
-                        Vector3 a = pts3[i], b = pts3[i + 1];
-                        AddRoadQuad(verts, uvs, tris, a, b, hw);
-                        Vector3 dir = (b - a).normalized;
-                        Vector3 right = new Vector3(dir.z, 0, -dir.x) * hw;
-                        // Двусторонние бортики моста
-                        AddWallQuad(bVerts, bTris, a - right, b - right, 1.0f);
-                        AddWallQuad(bVerts, bTris, b - right, a - right, 1.0f);
-                        AddWallQuad(bVerts, bTris, a + right, b + right, 1.0f);
-                        AddWallQuad(bVerts, bTris, b + right, a + right, 1.0f);
-
-                        if (code <= 3 && Vector3.Distance(a, b) > 3f)
+                        if (usedBridge[j]) continue;
+                        var cand = bridgeList[j].pts;
+                        if (Vector2.Distance(chain[chain.Count - 1], cand[0]) < 12f)
                         {
-                            RoadSegments.Add(new RoadSegment { a = a, b = b, width = width, code = code });
-                            var na = GetNode(a);
-                            var nb = GetNode(b);
-                            na.pos = a; nb.pos = b;
-                            na.edges.Add((nb, width, code));
-                            nb.edges.Add((na, width, code));
+                            for (int k = 1; k < cand.Count; k++) chain.Add(cand[k]);
+                            usedBridge[j] = true; extended = true; break;
                         }
+                        if (Vector2.Distance(chain[chain.Count - 1], cand[cand.Count - 1]) < 12f)
+                        {
+                            for (int k = cand.Count - 2; k >= 0; k--) chain.Add(cand[k]);
+                            usedBridge[j] = true; extended = true; break;
+                        }
+                        if (Vector2.Distance(chain[0], cand[cand.Count - 1]) < 12f)
+                        {
+                            for (int k = cand.Count - 2; k >= 0; k--) chain.Insert(0, cand[k]);
+                            usedBridge[j] = true; extended = true; break;
+                        }
+                        if (Vector2.Distance(chain[0], cand[0]) < 12f)
+                        {
+                            for (int k = 1; k < cand.Count; k++) chain.Insert(0, cand[k]);
+                            usedBridge[j] = true; extended = true; break;
+                        }
+                    }
+                }
+                mergedBridges.Add((code, width, chain));
+            }
 
-                        if (i % 2 == 0 && a.y > 1.4f)
+            foreach (var br in mergedBridges)
+            {
+                int code = br.code;
+                float width = br.width;
+                float hw = width * 0.5f;
+                var raw = br.pts;
+                var dense = new List<Vector2>();
+                for (int i = 0; i < raw.Count - 1; i++)
+                {
+                    float segD = Vector2.Distance(raw[i], raw[i + 1]);
+                    if (segD < 0.25f) continue;
+                    int sub = Mathf.Max(1, Mathf.CeilToInt(segD / 7f));
+                    for (int s = 0; s < sub; s++) dense.Add(Vector2.Lerp(raw[i], raw[i + 1], (float)s / sub));
+                }
+                dense.Add(raw[raw.Count - 1]);
+                if (dense.Count < 2) continue;
+
+                var pts3 = new List<Vector3>(dense.Count);
+                float totalLen = 0f;
+                for (int i = 0; i < dense.Count - 1; i++) totalLen += Vector2.Distance(dense[i], dense[i + 1]);
+                float maxH = totalLen > 45f ? 5.6f : totalLen > 24f ? 4.2f : 2.6f;
+
+                float acc = 0f;
+                for (int i = 0; i < dense.Count; i++)
+                {
+                    if (i > 0) acc += Vector2.Distance(dense[i - 1], dense[i]);
+                    float u = totalLen > 0.01f ? Mathf.Clamp01(acc / totalLen) : 0.5f;
+                    float ramp = Mathf.Min(0.28f, 22f / Mathf.Max(1f, totalLen));
+                    float baseH = SampleTerrainHeight(dense[i].x, dense[i].y);
+                    float y = baseH + maxH;
+                    if (u < ramp) y = baseH + 0.22f + (maxH - 0.22f) * Mathf.Sin((u / ramp) * Mathf.PI * 0.5f);
+                    else if (u > 1f - ramp) y = baseH + 0.22f + (maxH - 0.22f) * Mathf.Sin(((1f - u) / ramp) * Mathf.PI * 0.5f);
+                    pts3.Add(new Vector3(dense[i].x, y, dense[i].y));
+                }
+
+                // Сглаженные боковые нормали (miter) на каждом узле, чтобы на изгибах моста не было дыр и ступенек
+                var rights = new Vector3[pts3.Count];
+                for (int i = 0; i < pts3.Count; i++)
+                {
+                    Vector3 d1 = i > 0 ? (pts3[i] - pts3[i - 1]) : (pts3[i + 1] - pts3[i]);
+                    Vector3 d2 = i < pts3.Count - 1 ? (pts3[i + 1] - pts3[i]) : d1;
+                    d1.y = 0f; d2.y = 0f;
+                    Vector3 avgDir = (d1.normalized + d2.normalized).normalized;
+                    if (avgDir.sqrMagnitude < 0.01f) avgDir = d1.normalized;
+                    rights[i] = new Vector3(avgDir.z, 0f, -avgDir.x);
+                }
+
+                for (int i = 0; i < pts3.Count - 1; i++)
+                {
+                    Vector3 a = pts3[i], b = pts3[i + 1];
+                    Vector3 ra = rights[i] * hw, rb = rights[i + 1] * hw;
+
+                    int vb = verts.Count;
+                    verts.Add(a - ra); verts.Add(a + ra);
+                    verts.Add(b + rb); verts.Add(b - rb);
+                    uvs.Add(new Vector2(a.x * 0.14f, a.z * 0.14f));
+                    uvs.Add(new Vector2((a.x + ra.x) * 0.14f, (a.z + ra.z) * 0.14f));
+                    uvs.Add(new Vector2((b.x + rb.x) * 0.14f, (b.z + rb.z) * 0.14f));
+                    uvs.Add(new Vector2(b.x * 0.14f, b.z * 0.14f));
+                    tris.Add(vb); tris.Add(vb + 2); tris.Add(vb + 1);
+                    tris.Add(vb); tris.Add(vb + 3); tris.Add(vb + 2);
+
+                    if (code <= 2 && width >= 6.5f)
+                    {
+                        Vector3 ma = rights[i] * 0.11f, mb = rights[i + 1] * 0.11f;
+                        int mbv = markVerts.Count;
+                        markVerts.Add(a - ma + Vector3.up * 0.045f); markVerts.Add(a + ma + Vector3.up * 0.045f);
+                        markVerts.Add(b + mb + Vector3.up * 0.045f); markVerts.Add(b - mb + Vector3.up * 0.045f);
+                        markTris.Add(mbv); markTris.Add(mbv + 2); markTris.Add(mbv + 1);
+                        markTris.Add(mbv); markTris.Add(mbv + 3); markTris.Add(mbv + 2);
+                    }
+
+                    // Двусторонние гладкие бортики и перила моста
+                    AddWallQuad(bVerts, bTris, a - ra, b - rb, 1.0f);
+                    AddWallQuad(bVerts, bTris, b - rb, a - ra, 1.0f);
+                    AddWallQuad(bVerts, bTris, a + ra, b + rb, 1.0f);
+                    AddWallQuad(bVerts, bTris, b + rb, a + ra, 1.0f);
+
+                    if (code <= 3 && Vector3.Distance(a, b) > 2.5f)
+                    {
+                        RoadSegments.Add(new RoadSegment { a = a, b = b, width = width, code = code, isBridge = true });
+                        var na = GetNode(a);
+                        var nb = GetNode(b);
+                        na.pos = a; nb.pos = b;
+                        na.edges.Add((nb, width, code));
+                        nb.edges.Add((na, width, code));
+                    }
+
+                    float groundH = SampleTerrainHeight(a.x, a.z);
+                    if (i % 3 == 0 && (a.y - groundH) > 1.8f)
+                    {
+                        float pH = a.y - groundH;
+                        if (width >= 9f)
+                        {
+                            for (int s = -1; s <= 1; s += 2)
+                            {
+                                Vector3 pPos = a + rights[i] * (s * (hw - 1.1f));
+                                var pillar = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                                pillar.name = "BridgePillar";
+                                pillar.transform.SetParent(parent, false);
+                                pillar.transform.position = new Vector3(pPos.x, groundH + pH * 0.5f - 0.1f, pPos.z);
+                                pillar.transform.localScale = new Vector3(1.2f, pH + 0.4f, 1.2f);
+                                pillar.GetComponent<Renderer>().sharedMaterial = bridgeConcreteMaterial != null ? bridgeConcreteMaterial : buildingMaterial;
+                            }
+                        }
+                        else
                         {
                             var pillar = GameObject.CreatePrimitive(PrimitiveType.Cube);
                             pillar.name = "BridgePillar";
                             pillar.transform.SetParent(parent, false);
-                            pillar.transform.position = new Vector3(a.x, a.y * 0.5f - 0.3f, a.z);
-                            pillar.transform.localScale = new Vector3(1.4f, a.y + 0.6f, 1.4f);
+                            pillar.transform.position = new Vector3(a.x, groundH + pH * 0.5f - 0.1f, a.z);
+                            pillar.transform.localScale = new Vector3(1.4f, pH + 0.4f, 1.4f);
                             pillar.GetComponent<Renderer>().sharedMaterial = bridgeConcreteMaterial != null ? bridgeConcreteMaterial : buildingMaterial;
                         }
                     }

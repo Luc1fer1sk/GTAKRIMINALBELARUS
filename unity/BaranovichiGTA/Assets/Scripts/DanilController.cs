@@ -324,11 +324,16 @@ namespace BaranovichiGTA
                 side.y = 0f; side.Normalize();
                 dodgeDir = (Mathf.Abs(h) > 0.1f ? side * Mathf.Sign(h) : -transform.forward + side * (Random.value < 0.5f ? 0.8f : -0.8f)).normalized;
                 velocity.y = 2.6f;
+                anim?.TriggerDodge(Mathf.Abs(h) > 0.1f ? h : 1f);
             }
 
             float spd = Input.GetKey(KeyCode.LeftShift) ? runSpeed : walkSpeed;
             float moveSpd = move.sqrMagnitude > 0.01f ? spd : 0f;
-            if (anim != null) anim.currentSpeed = moveSpd;
+            if (anim != null)
+            {
+                anim.currentSpeed = moveSpd;
+                anim.isGrounded = cc.isGrounded;
+            }
             if (legacyAnim != null)
             {
                 string clip = moveSpd > 5f && legacyAnim.GetClip("Run") != null ? "Run"
