@@ -141,6 +141,58 @@ export class DialogUI {
     if (document.pointerLockElement) document.exitPointerLock();
   }
 
+  /** Сцена задержания милицией: можно договориться или заберут в Барановичский ГОВД */
+  openArrest(npc, onTakeToGOVD, onEscape) {
+    if (this.isOpen) return;
+    this.activeNpc = npc;
+    if (npc) npc.talking = true;
+    const { player, wanted } = this.state;
+    const bribe = wanted * 60;
+    const fine = Math.min(player.money, wanted * 30);
+
+    this.tree = {
+      options: [
+        {
+          label: `Договориться на месте (${bribe} BYN)`,
+          reply: player.money >= bribe
+            ? 'Ладно, Мельник, расходимся тихо. Но больше не попадайся!'
+            : 'Денег не хватает! Оформляем доставку в ГОВД!',
+          effect: () => {
+            if (player.money >= bribe) {
+              player.money -= bribe;
+              this.state.setWanted(0);
+            } else {
+              onTakeToGOVD(fine);
+            }
+          },
+          close: true,
+        },
+        {
+          label: `Сдаться и поехать в Барановичский ГОВД (штраф ${fine} BYN)`,
+          reply: 'Садись в бобик! Едем на Чкалова, 5 в Барановичский ГОВД.',
+          effect: () => { onTakeToGOVD(fine); },
+          close: true,
+        },
+        {
+          label: 'Рвануть и убежать! (+1 ★)',
+          reply: 'Стой, стрелять буду! Всем постам — уходит!',
+          effect: () => {
+            this.state.addWanted(1);
+            if (onEscape) onEscape();
+          },
+          close: true,
+        },
+      ],
+    };
+
+    this.nameEl.textContent = npc ? npc.name : 'Патруль ГАИ / Милиция';
+    this.roleEl.textContent = `ЗАДЕРЖАНИЕ • РОЗЫСК ${wanted} ★`;
+    this.textEl.textContent = 'Стоять, милиция Барановичей! Вы задержаны. Будем договариваться на месте или едем в ГОВД на Чкалова, 5?';
+    this._renderOptions();
+    this.box.classList.remove('hidden');
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
   _renderOptions() {
     this.optsEl.innerHTML = '';
     this.tree.options.forEach((opt, idx) => {

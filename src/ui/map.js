@@ -83,6 +83,11 @@ export class MapRenderer {
       g.lineWidth = 4; g.strokeStyle = 'rgba(0,0,0,.6)'; g.strokeText(name, this.px(px), this.pz(pz));
       g.fillStyle = '#fff'; g.fillText(name, this.px(px), this.pz(pz));
     }
+    // Метка Барановичского ГОВД (ул. Чкалова, 5)
+    const gx = this.px(642.8), gz = this.pz(161.5);
+    g.fillStyle = '#2979ff'; g.strokeStyle = '#fff'; g.lineWidth = 2;
+    g.beginPath(); g.arc(gx, gz, 7, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.fillStyle = '#ffd54f'; g.fillText('ГОВД (Чкалова, 5)', gx, gz - 12);
     g.fillStyle = '#ff1744'; g.strokeStyle = '#fff'; g.lineWidth = 3;
     g.beginPath(); g.arc(this.px(x), this.pz(z), 9, 0, Math.PI * 2); g.fill(); g.stroke();
     g.font = 'bold 40px Segoe UI, Arial'; g.textAlign = 'left';

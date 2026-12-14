@@ -61,9 +61,16 @@ h2 { margin: 6px 0 30px; font-weight: 400; letter-spacing: 8px; color: #8bc34a; 
 #street { font-size: 28px; font-weight: 700; }
 #district { font-size: 18px; color: #ffd54f; }
 #speed {
-  position: absolute; right: 30px; bottom: 110px; font-size: 22px; font-weight: 700; text-shadow: 2px 2px 3px #000;
+  position: absolute; right: 30px; bottom: 110px; font-size: 20px; font-weight: 700; text-shadow: 2px 2px 3px #000;
+  text-align: right;
 }
 #speed-value { font-size: 46px; }
+#gear-badge {
+  display: inline-block; min-width: 30px; text-align: center; padding: 2px 8px; margin-right: 8px;
+  background: rgba(0,0,0,.7); border: 2px solid #ffd54f; color: #ffd54f; border-radius: 4px; font-size: 20px;
+}
+#rpm-wrap { width: 170px; height: 6px; background: rgba(0,0,0,.6); margin-left: auto; margin-top: 4px; border-radius: 3px; overflow: hidden; }
+#rpm-bar { height: 100%; width: 20%; background: #8bc34a; transition: width .08s linear; }
 #hint {
   position: absolute; left: 50%; top: 64%; transform: translateX(-50%);
   background: rgba(0,0,0,.7); padding: 8px 18px; border-radius: 4px; font-size: 18px;

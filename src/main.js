@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { buildCity } from './world/cityBuilder.js';
+import { buildCity, GOVD_POS } from './world/cityBuilder.js';
 import { CityIndex } from './world/cityIndex.js';
 import { Car } from './entities/car.js';
 import { Player } from './entities/player.js';
-import { spawnCityNPCs } from './entities/npc.js';
+import { spawnCityNPCs, NPC } from './entities/npc.js';
 import { spawnSpecialVehicles, dispatchService, updateTrafficAI, resolveCollisions } from './world/traffic.js';
+import { TrafficLights } from './world/trafficLights.js';
 import { MapRenderer } from './ui/map.js';
 import { DialogUI } from './ui/dialog.js';
 import { playToiletCutscene } from './cutscene/toiletCutscene.js';
@@ -39,26 +40,36 @@ async function main() {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.shadowMap.enabled = false; // Отключаем тяжёлый 2-й проход рендера ради стабильных 60 FPS
+  renderer.shadowMap.enabled = false;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
 
   const scene = new THREE.Scene();
   const SKY = 0xb8d4eb;
   scene.background = new THREE.Color(SKY);
-  scene.fog = new THREE.Fog(SKY, 280, 1700);
+  scene.fog = new THREE.Fog(SKY, 320, 1850);
 
-  // Реалистичное градиентное небо (скайдом)
+  // Реалистичное градиентное небо (скайдом) + карта отражений (PMREM) для PBR
   const skyGeo = new THREE.SphereGeometry(2200, 24, 16);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
-      topColor: { value: new THREE.Color(0x4a82c2) },
-      bottomColor: { value: new THREE.Color(0xd2e4f2) },
+      topColor: { value: new THREE.Color(0x3a76bd) },
+      bottomColor: { value: new THREE.Color(0xd7e7f5) },
     },
     vertexShader: 'varying vec3 vW; void main(){ vW = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: 'uniform vec3 topColor; uniform vec3 bottomColor; varying vec3 vW; void main(){ float h = normalize(vW).y; gl_FragColor = vec4(mix(bottomColor, topColor, pow(max(h,0.0), 0.55)), 1.0); }',
   });
   scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+  // Процедурный envMap неба, чтобы кузова машин и стёкла блестели как в реальности
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x9bc4e6);
+  envScene.add(new THREE.HemisphereLight(0xffffff, 0x555b48, 2.2));
+  scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+  pmrem.dispose();
 
   const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.3, 2500);
   scene.add(new THREE.HemisphereLight(0xdceeff, 0x5c5346, 1.35));
@@ -92,6 +103,7 @@ async function main() {
   $('loading-bar').style.width = '90%';
   await nextFrame();
   const index = new CityIndex(map);
+  const trafficLights = new TrafficLights(scene, index);
   const mapRenderer = new MapRenderer(map);
   $('loading-bar').style.width = '100%';
 
@@ -99,20 +111,36 @@ async function main() {
   const [sx, sz, sh] = map.spawn;
   const player = new Player(scene, sx, sz);
   const cars = [];
-  // своя машина рядом со спавном
   const sfx = Math.sin(sh), sfz = Math.cos(sh);
-  cars.push(new Car(scene, sx - sfz * 2.5, sz + sfx * 2.5, sh, 0xf5f5f5));
+  cars.push(new Car(scene, sx - sfz * 2.5, sz + sfx * 2.5, sh, 0xf5f5f5, 'civil', false));
+  // Дежурная машина милиции у Барановичского ГОВД (ул. Чкалова, 5)
+  cars.push(new Car(scene, GOVD_POS.x + 8, GOVD_POS.z + 6, 0, undefined, 'police', false));
   player.x = sx + sfz * 5; player.z = sz - sfx * 5; player.heading = sh;
-  for (const p of index.parkingSpots(220, 42)) cars.push(new Car(scene, p.x, p.z, p.heading));
-  // Трафик (включая Милицию, Скорую и Пожарных МЧС)
+  for (const p of index.parkingSpots(200, 42)) cars.push(new Car(scene, p.x, p.z, p.heading, undefined, Math.random() < 0.25 ? 'suv' : 'civil', false));
   cars.push(...spawnSpecialVehicles(scene, index, sx, sz));
   const npcs = spawnCityNPCs(scene, index, sx, sz);
+  // Дежурный милиционер у входа в ГОВД
+  npcs.push(new NPC(scene, GOVD_POS.x, GOVD_POS.z - 6, 'police'));
 
-  // ---------- Розыск, диалоги и вызов служб ----------
+  // ---------- Розыск, диалоги, задержание в ГОВД и вызов служб ----------
   let wanted = 0;
+  let arrestCooldown = 0;
   let toastText = '';
   let toastTimer = 0;
   const showToast = (msg, sec = 3.0) => { toastText = msg; toastTimer = sec; };
+
+  function sendToGOVD(fine) {
+    player.money = Math.max(0, player.money - fine);
+    wanted = 0;
+    currentCar = null;
+    player.setVisible(true);
+    player.x = GOVD_POS.x;
+    player.y = 0;
+    player.z = GOVD_POS.z + 5;
+    player.vx = 0; player.vz = 0;
+    arrestCooldown = 8;
+    showToast(`Доставлен в Барановичский ГОВД (ул. Чкалова, 5). Штраф: ${fine} BYN`, 4.5);
+  }
 
   const gameState = {
     player,
@@ -245,17 +273,30 @@ async function main() {
 
   function toggleCar() {
     if (currentCar) {
-      if (Math.abs(currentCar.speed) > 3) return;
+      if (Math.abs(currentCar.speed) > 4) return;
       const c = currentCar;
-      // выходим с левой стороны
-      player.x = c.x + Math.cos(c.heading) * 1.8;
-      player.z = c.z - Math.sin(c.heading) * 1.8;
+      player.x = c.x + Math.cos(c.heading) * 1.9;
+      player.z = c.z - Math.sin(c.heading) * 1.9;
+      player.y = c.y;
       player.heading = c.heading;
+      c.setDriverVisible(false);
       currentCar = null;
       player.setVisible(true);
     } else {
-      const c = nearestCar(4);
-      if (c) { currentCar = c; player.setVisible(false); camYaw = c.heading; }
+      const c = nearestCar(4.2);
+      if (c) {
+        if (c.isTraffic) {
+          c.isTraffic = false;
+          c.dispatchTarget = null;
+          // Выкидываем водителя из машины трафика!
+          npcs.push(new NPC(scene, c.x + Math.cos(c.heading) * 2.1, c.z - Math.sin(c.heading) * 2.1, c.type === 'police' ? 'police' : 'civil'));
+          if (c.type === 'police') gameState.addWanted(1);
+        }
+        c.setDriverVisible(true);
+        currentCar = c;
+        player.setVisible(false);
+        camYaw = c.heading;
+      }
     }
   }
 
@@ -282,6 +323,9 @@ async function main() {
     };
 
     if (!paused && !dialog.isOpen) {
+      trafficLights.update(clock.elapsedTime);
+      if (arrestCooldown > 0) arrestCooldown -= dt;
+
       if (currentCar) currentCar.update(dt, input, index);
       else player.update(dt, input, camYaw, index);
 
@@ -292,9 +336,19 @@ async function main() {
         }
       }
       const targetPos = activePos();
-      updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, npcs, wanted);
+      updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, npcs, wanted, trafficLights);
       for (const n of npcs) n.update(dt, index, targetPos, wanted);
       resolveCollisions(cars, currentCar, npcs, player, (dv) => gameState.addWanted(dv));
+
+      // Проверка задержания милицией (когда мент рядом, а игрок не гонит быстро)
+      if (wanted > 0 && arrestCooldown <= 0 && (!currentCar || Math.abs(currentCar.speed) < 3.5)) {
+        for (const n of npcs) {
+          if (n.role === 'police' && n.knockedTimer <= 0 && Math.hypot(n.x - targetPos.x, n.z - targetPos.z) < 2.6) {
+            dialog.openArrest(n, sendToGOVD, () => { arrestCooldown = 10; });
+            break;
+          }
+        }
+      }
 
       // Если у игрока закончилось HP — в больницу и на точку спавна
       if (player.hp <= 0) {
@@ -370,7 +424,13 @@ async function main() {
         else hint.classList.add('hidden');
       }
       $('speed').classList.toggle('hidden', !currentCar);
-      if (currentCar) $('speed-value').textContent = Math.round(Math.abs(currentCar.speed) * 3.6);
+      if (currentCar) {
+        $('speed-value').textContent = Math.round(Math.abs(currentCar.speed) * 3.6);
+        $('gear-badge').textContent = currentCar.gear;
+        const rpmPct = Math.min(100, Math.max(10, Math.round((currentCar.rpm / 7000) * 100)));
+        $('rpm-bar').style.width = `${rpmPct}%`;
+        $('rpm-bar').style.background = rpmPct > 85 ? '#ff1744' : rpmPct > 65 ? '#ffd600' : '#8bc34a';
+      }
     }
   }
   frame();

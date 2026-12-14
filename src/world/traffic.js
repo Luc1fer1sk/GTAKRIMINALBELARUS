@@ -1,96 +1,162 @@
-// Движущийся трафик (включая Милицию, Скорую, МЧС) и физика столкновений
+// Умный дорожный трафик по графу улиц (правая полоса, светофоры, дистанция) + физика столкновений
 import { Car } from '../entities/car.js';
 import { NPC } from '../entities/npc.js';
 
-export function spawnSpecialVehicles(scene, index, cx, cz) {
-  const list = [];
-  const nearSpots = index.parkingSpots(60, 123)
-    .filter((p) => Math.hypot(p.x - cx, p.z - cz) < 380);
+// Строит граф проезжих дорог (code <= 3) для движения трафика по полосам
+function buildRoadGraph(index) {
+  const nodes = new Map();
+  const key = (x, z) => `${Math.round(x * 2) / 2}_${Math.round(z * 2) / 2}`;
+  const getNode = (x, z) => {
+    const k = key(x, z);
+    let n = nodes.get(k);
+    if (!n) { n = { x, z, edges: [] }; nodes.set(k, n); }
+    return n;
+  };
 
-  const types = ['police', 'ambulance', 'fire', 'police', 'civil', 'civil', 'civil', 'civil', 'civil', 'civil'];
-  for (let i = 0; i < Math.min(nearSpots.length, 24); i++) {
-    const p = nearSpots[i];
+  for (const s of index.segs) {
+    if (s.code > 3) continue;
+    const len = Math.hypot(s.x1 - s.x0, s.z1 - s.z0);
+    if (len < 6) continue;
+    const a = getNode(s.x0, s.z0);
+    const b = getNode(s.x1, s.z1);
+    a.edges.push({ to: b, width: s.width, code: s.code });
+    b.edges.push({ to: a, width: s.width, code: s.code });
+  }
+  return Array.from(nodes.values()).filter((n) => n.edges.length > 0);
+}
+
+let cachedGraph = null;
+
+export function spawnSpecialVehicles(scene, index, cx, cz) {
+  cachedGraph = buildRoadGraph(index);
+  const list = [];
+  const nearNodes = cachedGraph.filter((n) => Math.hypot(n.x - cx, n.z - cz) < 520);
+
+  const types = ['civil', 'suv', 'van', 'police', 'civil', 'suv', 'ambulance', 'civil', 'fire', 'police', 'van', 'civil'];
+  for (let i = 0; i < Math.min(34, nearNodes.length); i++) {
+    const node = nearNodes[Math.floor((i * 7) % nearNodes.length)];
+    const edge = node.edges[0];
+    const dx = edge.to.x - node.x, dz = edge.to.z - node.z;
+    const l = Math.hypot(dx, dz) || 1;
+    const heading = Math.atan2(dx, dz);
+    // Смещение на правую полосу
+    const laneOff = Math.min(2.4, edge.width * 0.24);
+    const rx = -dz / l, rz = dx / l; // право при взгляде вдоль (dx, dz)? проверим: (-dz, dx) — это перпендикуляр
+    const sx = node.x + rx * laneOff;
+    const sz = node.z + rz * laneOff;
+
     const type = types[i % types.length];
-    const car = new Car(scene, p.x, p.z, p.heading, undefined, type);
+    const car = new Car(scene, sx, sz, heading, undefined, type, true);
     car.isTraffic = true;
+    car.routeNode = node;
+    car.routeTarget = edge.to;
+    car.laneOff = laneOff;
     list.push(car);
   }
   return list;
 }
 
-/** Вызов службы (police | ambulance | fire) к игроку: приезжает машина с мигалкой и выходит сотрудник */
+/** Вызов службы (police | ambulance | fire) к игроку */
 export function dispatchService(scene, index, cars, npcs, px, pz, serviceType) {
-  // Ищем дорогу на расстоянии ~50-90м
   let best = null;
   for (const s of index.segs) {
     if (s.code > 3) continue;
     const mx = (s.x0 + s.x1) / 2, mz = (s.z0 + s.z1) / 2;
     const d = Math.hypot(mx - px, mz - pz);
-    if (d > 40 && d < 95) {
+    if (d > 45 && d < 105) {
       best = { x: mx, z: mz, heading: Math.atan2(px - mx, pz - mz) };
       break;
     }
   }
-  const sx = best ? best.x : px + 35;
-  const sz = best ? best.z : pz + 35;
+  const sx = best ? best.x : px + 38;
+  const sz = best ? best.z : pz + 38;
   const heading = best ? best.heading : Math.atan2(px - sx, pz - sz);
 
-  const car = new Car(scene, sx, sz, heading, undefined, serviceType);
+  const car = new Car(scene, sx, sz, heading, undefined, serviceType, true);
   car.isTraffic = true;
   car.dispatchTarget = { x: px, z: pz, spawnedCrew: false };
   cars.push(car);
   return car;
 }
 
-/** Обновляет AI трафика и преследование милиции */
-export function updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, npcs, wantedLevel) {
+/** Обновляет AI трафика: езда по графу дорог, полоса, светофоры, дистанция и погоня */
+export function updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, npcs, wantedLevel, trafficLights) {
   for (const c of cars) {
     if (c === currentCar || !c.isTraffic) continue;
 
-    // Если машина спецслужбы едет по вызову или полиция в погоне
-    let goal = null;
-    let desiredSpeed = 9.5;
+    let goalX = null, goalZ = null;
+    let desiredSpeed = 10.5;
+    let mustStop = false;
+
     if (c.dispatchTarget && !c.dispatchTarget.spawnedCrew) {
-      goal = c.dispatchTarget;
-      desiredSpeed = 16;
-      const d = Math.hypot(goal.x - c.x, goal.z - c.z);
-      if (d < 12) {
+      goalX = c.dispatchTarget.x;
+      goalZ = c.dispatchTarget.z;
+      desiredSpeed = 18;
+      if (Math.hypot(goalX - c.x, goalZ - c.z) < 12) {
         c.dispatchTarget.spawnedCrew = true;
+        c.setDriverVisible(false);
         const role = c.type === 'police' ? 'police' : c.type === 'ambulance' ? 'medic' : 'fire';
-        const crew = new NPC(scene, c.x + Math.cos(c.heading) * 2.3, c.z - Math.sin(c.heading) * 2.3, role);
-        npcs.push(crew);
+        npcs.push(new NPC(scene, c.x + Math.cos(c.heading) * 2.3, c.z - Math.sin(c.heading) * 2.3, role));
+        mustStop = true;
       }
-    } else if (c.type === 'police' && wantedLevel > 0) {
-      const d = Math.hypot(targetPos.x - c.x, targetPos.z - c.z);
-      if (d < 180 && d > 9) {
-        goal = targetPos;
-        desiredSpeed = 17 + wantedLevel * 2;
+    } else if (c.type === 'police' && wantedLevel > 0 && Math.hypot(targetPos.x - c.x, targetPos.z - c.z) < 200) {
+      goalX = targetPos.x;
+      goalZ = targetPos.z;
+      desiredSpeed = 19 + wantedLevel * 2.5;
+    } else if (c.routeTarget) {
+      // Движение по дорожному графу с удержанием правой полосы
+      const dx = c.routeTarget.x - c.routeNode.x;
+      const dz = c.routeTarget.z - c.routeNode.z;
+      const l = Math.hypot(dx, dz) || 1;
+      const laneOff = c.laneOff || 1.8;
+      goalX = c.routeTarget.x + (-dz / l) * laneOff;
+      goalZ = c.routeTarget.z + (dx / l) * laneOff;
+
+      if (Math.hypot(goalX - c.x, goalZ - c.z) < 7.5) {
+        const nextNode = c.routeTarget;
+        const choices = nextNode.edges.filter((e) => e.to !== c.routeNode);
+        const nextEdge = choices.length
+          ? choices[Math.floor(Math.random() * choices.length)]
+          : nextNode.edges[0];
+        c.routeNode = nextNode;
+        c.routeTarget = nextEdge.to;
+        c.laneOff = Math.min(2.4, nextEdge.width * 0.24);
+      }
+
+      // Проверка красного светофора
+      if (trafficLights && trafficLights.shouldStop(c.x, c.z, c.heading)) {
+        mustStop = true;
       }
     }
 
-    if (goal) {
-      const wantAng = Math.atan2(goal.x - c.x, goal.z - c.z);
+    // Проверка препятствия (машины впереди по курсу в 11м)
+    if (!mustStop) {
+      const fx = Math.sin(c.heading), fz = Math.cos(c.heading);
+      for (const other of cars) {
+        if (other === c) continue;
+        const dx = other.x - c.x, dz = other.z - c.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > 13 * 13) continue;
+        const fwdDot = dx * fx + dz * fz;
+        const sideDot = Math.abs(dx * fz - dz * fx);
+        if (fwdDot > 2 && sideDot < 2.3) {
+          mustStop = true;
+          break;
+        }
+      }
+    }
+
+    if (goalX !== null) {
+      const wantAng = Math.atan2(goalX - c.x, goalZ - c.z);
       let diff = wantAng - c.heading;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+      const spd = c.speed;
       const input = {
-        forward: Math.abs(c.speed) < desiredSpeed,
-        back: false,
-        left: diff > 0.12,
-        right: diff < -0.12,
-        handbrake: false,
-      };
-      c.update(dt, input, index);
-    } else if (!c.dispatchTarget) {
-      // Спокойная езда по прямой, поворот при приближении к зданию
-      const lookX = c.x + Math.sin(c.heading) * 14;
-      const lookZ = c.z + Math.cos(c.heading) * 14;
-      const ahead = index.resolveCircle(lookX, lookZ, 2.2);
-      const input = {
-        forward: Math.abs(c.speed) < 8.5,
-        back: false,
-        left: ahead.hit,
-        right: false,
-        handbrake: false,
+        forward: !mustStop && spd < desiredSpeed,
+        back: mustStop && spd > 1.5,
+        left: diff > 0.10,
+        right: diff < -0.10,
+        handbrake: mustStop && spd <= 1.5,
       };
       c.update(dt, input, index);
     } else {
@@ -99,7 +165,7 @@ export function updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, n
   }
 }
 
-/** Упругие столкновения машина–машина (только в радиусе 180м) и машина–NPC */
+/** Упругие столкновения машина–машина (в радиусе 180м) и машина–NPC */
 export function resolveCollisions(cars, currentCar, npcs, player, onCrime) {
   const px = currentCar ? currentCar.x : player.x;
   const pz = currentCar ? currentCar.z : player.z;
@@ -111,7 +177,6 @@ export function resolveCollisions(cars, currentCar, npcs, player, onCrime) {
     }
   }
 
-  // Машина <-> Машина
   for (let i = 0; i < nearCars.length; i++) {
     const a = nearCars[i];
     for (let j = i + 1; j < nearCars.length; j++) {
@@ -145,13 +210,13 @@ export function resolveCollisions(cars, currentCar, npcs, player, onCrime) {
         const impact = -velAlongNormal;
         if (a === currentCar && impact > 5) {
           a.crash = Math.max(a.crash, impact);
+          a.damage = Math.min(100, a.damage + Math.round(impact * 0.9));
           if (b.type === 'police' && impact > 7) onCrime(1);
         }
       }
     }
   }
 
-  // Машина <-> NPC
   for (const c of nearCars) {
     const spd = Math.hypot(c.vx, c.vz);
     if (spd < 1.5) continue;
@@ -167,7 +232,6 @@ export function resolveCollisions(cars, currentCar, npcs, player, onCrime) {
     }
   }
 
-  // Машина <-> Пешеход-игрок
   if (!currentCar) {
     for (const c of nearCars) {
       const dx = player.x - c.x, dz = player.z - c.z;

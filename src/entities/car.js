@@ -1,100 +1,71 @@
-// Гладкие 3D-модели машин (обычные, Милиция/ГАИ, Скорая, МЧС) + реалистичная физика (подвеска, гравитация, столкновения)
+// Реалистичные PBR-машины (Седан, Джип, Маршрутка, Милиция, Скорая, МЧС) + водитель внутри + физика двигателя/КПП
 import * as THREE from 'three';
 
-const CAR_COLORS = [0xf2f2f2, 0xb71c1c, 0x1565c0, 0x2e7d32, 0xf9a825, 0x263238, 0x6d4c41, 0x78909c, 0x4a148c, 0xd84315];
+const CAR_COLORS = [0xf0f2f5, 0xb71c1c, 0x1565c0, 0x2e7d32, 0xf9a825, 0x263238, 0x5d4037, 0x607d8b, 0x311b92, 0xc62828, 0x1c1e22];
 
-// Строит скруглённый профиль кузова седана через ExtrudeGeometry (не квадратный!)
-function makeSedanBodyGeo() {
+function makeBodyGeo(pts, depth = 1.62) {
   const s = new THREE.Shape();
-  // профиль в плоскости (z, y): зад (-2.05) -> перед (+2.05)
-  s.moveTo(-2.02, 0.30);
-  s.lineTo(2.02, 0.30);
-  s.quadraticCurveTo(2.12, 0.32, 2.10, 0.58); // передний бампер
-  s.quadraticCurveTo(2.05, 0.78, 1.85, 0.82); // нос капота
-  s.lineTo(0.95, 0.90);                       // капот
-  s.lineTo(0.42, 1.38);                       // лобовое стекло
-  s.quadraticCurveTo(0.32, 1.44, 0.15, 1.45);
-  s.lineTo(-0.62, 1.45);                      // крыша
-  s.quadraticCurveTo(-0.78, 1.44, -0.88, 1.36);
-  s.lineTo(-1.38, 0.92);                      // заднее стекло
-  s.lineTo(-1.92, 0.86);                      // багажник
-  s.quadraticCurveTo(-2.08, 0.80, -2.08, 0.50);
+  s.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) s.lineTo(pts[i][0], pts[i][1]);
   s.closePath();
-
   const geo = new THREE.ExtrudeGeometry(s, {
-    depth: 1.58,
+    depth,
     bevelEnabled: true,
-    bevelThickness: 0.08,
+    bevelThickness: 0.09,
     bevelSize: 0.06,
     bevelSegments: 3,
     curveSegments: 8,
   });
-  // Поворачиваем, чтобы длина шла по +Z, высота по +Y, ширина по X (центрировано)
   geo.rotateY(-Math.PI / 2);
-  geo.translate(0.79, 0, 0);
+  geo.translate(depth / 2, 0, 0);
   geo.computeVertexNormals();
   return geo;
 }
 
-// Профиль микроавтобуса / спецмашины (Скорая помощь / МЧС)
-function makeVanBodyGeo(length = 4.6, height = 1.95) {
-  const h2 = length / 2;
-  const s = new THREE.Shape();
-  s.moveTo(-h2, 0.32);
-  s.lineTo(h2, 0.32);
-  s.quadraticCurveTo(h2 + 0.12, 0.36, h2 + 0.08, 0.85);
-  s.lineTo(h2 - 0.38, height - 0.12);
-  s.quadraticCurveTo(h2 - 0.48, height, h2 - 0.72, height);
-  s.lineTo(-h2 + 0.15, height);
-  s.quadraticCurveTo(-h2 - 0.05, height, -h2 - 0.05, height - 0.2);
-  s.lineTo(-h2 - 0.05, 0.45);
-  s.closePath();
-
-  const geo = new THREE.ExtrudeGeometry(s, {
-    depth: 1.72,
-    bevelEnabled: true,
-    bevelThickness: 0.09,
-    bevelSize: 0.07,
-    bevelSegments: 3,
-    curveSegments: 6,
-  });
-  geo.rotateY(-Math.PI / 2);
-  geo.translate(0.86, 0, 0);
-  geo.computeVertexNormals();
-  return geo;
+const GEO_CACHE = {};
+function getBodyGeo(type) {
+  if (GEO_CACHE[type]) return GEO_CACHE[type];
+  if (type === 'suv') {
+    GEO_CACHE[type] = makeBodyGeo([
+      [-2.12, 0.36], [2.12, 0.36], [2.20, 0.72], [2.05, 0.94],
+      [1.00, 1.00], [0.55, 1.62], [-1.78, 1.62], [-2.12, 1.00], [-2.16, 0.54],
+    ], 1.72);
+  } else if (type === 'ambulance' || type === 'van') {
+    GEO_CACHE[type] = makeBodyGeo([
+      [-2.30, 0.34], [2.30, 0.34], [2.42, 0.85], [2.02, 1.88],
+      [1.70, 1.98], [-2.25, 1.98], [-2.35, 0.50],
+    ], 1.74);
+  } else if (type === 'fire') {
+    GEO_CACHE[type] = makeBodyGeo([
+      [-2.72, 0.36], [2.72, 0.36], [2.82, 1.10], [2.62, 2.22],
+      [-2.68, 2.22], [-2.76, 0.52],
+    ], 1.86);
+  } else {
+    // Седан (civil / police)
+    GEO_CACHE[type] = makeBodyGeo([
+      [-2.04, 0.31], [2.04, 0.31], [2.14, 0.58], [1.92, 0.82],
+      [0.95, 0.90], [0.40, 1.40], [-0.72, 1.42], [-1.40, 0.92],
+      [-2.00, 0.85], [-2.10, 0.50],
+    ], 1.60);
+  }
+  return GEO_CACHE[type];
 }
 
-let cachedSedanGeo = null;
-let cachedVanGeo = null;
-let cachedFireGeo = null;
-
-function box(w, h, d, mat, x, y, z, rx = 0) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-  m.position.set(x, y, z);
-  m.rotation.x = rx;
-  m.castShadow = true;
-  m.receiveShadow = true;
-  return m;
-}
-
-/**
- * type: 'civil' | 'police' | 'ambulance' | 'fire'
- */
 let cachedShadowTex = null;
-function makeCarShadow() {
+function makeCarShadow(w = 2.5, l = 4.9) {
   if (!cachedShadowTex) {
     const c = document.createElement('canvas');
     c.width = 64; c.height = 64;
     const g = c.getContext('2d');
     const gr = g.createRadialGradient(32, 32, 6, 32, 32, 30);
-    gr.addColorStop(0, 'rgba(0,0,0,0.48)');
+    gr.addColorStop(0, 'rgba(0,0,0,0.52)');
     gr.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = gr;
     g.fillRect(0, 0, 64, 64);
     cachedShadowTex = new THREE.CanvasTexture(c);
   }
   const m = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.5, 4.9),
+    new THREE.PlaneGeometry(w, l),
     new THREE.MeshBasicMaterial({ map: cachedShadowTex, transparent: true, depthWrite: false })
   );
   m.rotation.x = -Math.PI / 2;
@@ -102,147 +73,184 @@ function makeCarShadow() {
   return m;
 }
 
-export function makeCarModel(color, type = 'civil') {
+function box(w, h, d, mat, x, y, z, rx = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  m.rotation.x = rx;
+  return m;
+}
+
+// Мини-фигурка водителя внутри салона
+function makeDriverInSeat(role = 'civil') {
+  const d = new THREE.Group();
+  const cloth = new THREE.MeshLambertMaterial({
+    color: role === 'police' ? 0x162447 : role === 'ambulance' ? 0xfafafa : role === 'fire' ? 0x2c3034 : 0x37474f,
+  });
+  const skin = new THREE.MeshLambertMaterial({ color: 0xe7b89c });
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.22, 4, 8), cloth);
+  torso.position.set(0.36, 0.96, 0.08); // левое переднее кресло (+x = лево при взгляде вперёд по +z)
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 10, 8), skin);
+  head.position.set(0.36, 1.24, 0.10);
+  d.add(torso, head);
+  return d;
+}
+
+/**
+ * type: 'civil' | 'suv' | 'van' | 'police' | 'ambulance' | 'fire'
+ */
+export function makeCarModel(color, type = 'civil', hasDriver = true) {
   const root = new THREE.Group();
-  root.add(makeCarShadow());
-  const chassis = new THREE.Group(); // качается на подвеске!
+  root.add(makeCarShadow(type === 'fire' ? 2.8 : 2.5, type === 'fire' ? 6.0 : 4.9));
+  const chassis = new THREE.Group();
   root.add(chassis);
 
-  const bodyColor = type === 'police' ? 0xf5f7fa
+  const bodyColor = type === 'police' ? 0xf4f7fa
     : type === 'ambulance' ? 0xfafafa
     : type === 'fire' ? 0xc62828
+    : type === 'van' ? 0xfbc02d // жёлтая белорусская маршрутка!
     : color;
 
-  const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.38, metalness: 0.25 });
-  const darkMat = new THREE.MeshLambertMaterial({ color: 0x1a1c20 });
-  const glassMat = new THREE.MeshStandardMaterial({ color: 0x1b3042, roughness: 0.15, metalness: 0.4, transparent: true, opacity: 0.88 });
-  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd8dde2, roughness: 0.25, metalness: 0.7 });
+  const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.24, metalness: 0.45 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x17191c, roughness: 0.75 });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x162636, roughness: 0.08, metalness: 0.65, transparent: true, opacity: 0.74,
+  });
+  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xdce0e5, roughness: 0.18, metalness: 0.85 });
   const lightMat = new THREE.MeshBasicMaterial({ color: 0xfff8d0 });
-  const rearMat = new THREE.MeshBasicMaterial({ color: 0xd50000 });
+  const rearMat = new THREE.MeshBasicMaterial({ color: 0xaa1010 });
+  const plateMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
-  if (type === 'ambulance' || type === 'fire') {
-    const isFire = type === 'fire';
-    if (!cachedVanGeo) cachedVanGeo = makeVanBodyGeo(4.6, 1.95);
-    if (!cachedFireGeo) cachedFireGeo = makeVanBodyGeo(5.4, 2.25);
-    const body = new THREE.Mesh(isFire ? cachedFireGeo : cachedVanGeo, bodyMat);
-    body.castShadow = true;
-    body.receiveShadow = true;
-    chassis.add(body);
+  const body = new THREE.Mesh(getBodyGeo(type), bodyMat);
+  chassis.add(body);
 
-    const zF = isFire ? 2.68 : 2.28;
-    const zR = isFire ? -2.68 : -2.28;
+  // Водитель в салоне
+  const driver = makeDriverInSeat(type);
+  driver.visible = hasDriver;
+  chassis.add(driver);
 
-    // Лобовое стекло и боковые окна кабины
-    chassis.add(box(1.56, 0.62, 0.08, glassMat, 0, isFire ? 1.55 : 1.40, zF - 0.22, -0.35));
-    chassis.add(box(1.88, 0.48, 0.92, glassMat, 0, isFire ? 1.56 : 1.42, zF - 0.85));
+  const isTall = type === 'ambulance' || type === 'van' || type === 'fire';
+  const isFire = type === 'fire';
 
-    // Полосы и знаки
+  if (isTall) {
+    const zF = isFire ? 2.74 : 2.34;
+    const zR = isFire ? -2.74 : -2.32;
+    chassis.add(box(1.56, 0.62, 0.08, glassMat, 0, isFire ? 1.56 : 1.42, zF - 0.24, -0.35));
+    chassis.add(box(1.88, 0.48, 0.95, glassMat, 0, isFire ? 1.58 : 1.44, zF - 0.88));
+    chassis.add(box(0.32, 0.16, 0.08, lightMat, -0.64, 0.68, zF + 0.08));
+    chassis.add(box(0.32, 0.16, 0.08, lightMat, 0.64, 0.68, zF + 0.08));
+    const tailL = box(0.34, 0.16, 0.08, rearMat.clone(), -0.64, 0.70, zR - 0.06);
+    const tailR = box(0.34, 0.16, 0.08, rearMat.clone(), 0.64, 0.70, zR - 0.06);
+    chassis.add(tailL, tailR);
+    root.userData.tails = [tailL, tailR];
+
     if (type === 'ambulance') {
       const redMat = new THREE.MeshBasicMaterial({ color: 0xd32f2f });
       chassis.add(box(1.90, 0.18, 4.4, redMat, 0, 0.92, -0.1));
-      // Красный крест по бокам
       for (const sx of [-0.95, 0.95]) {
         chassis.add(box(0.03, 0.48, 0.14, redMat, sx, 1.38, -0.5));
         chassis.add(box(0.03, 0.14, 0.48, redMat, sx, 1.38, -0.5));
       }
-    } else {
-      // Пожарная (МЧС): белая полоса и лестница на крыше
+      const blueLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.16, 12), new THREE.MeshBasicMaterial({ color: 0x1e88e5 }));
+      blueLamp.position.set(0, 2.08, zF - 0.7);
+      chassis.add(blueLamp);
+      root.userData.sirens = [blueLamp];
+    } else if (type === 'fire') {
       const whiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-      chassis.add(box(1.90, 0.20, 5.2, whiteMat, 0, 0.95, 0));
-      chassis.add(box(0.75, 0.12, 3.6, chromeMat, 0, 2.38, -0.45));
+      chassis.add(box(1.94, 0.20, 5.2, whiteMat, 0, 0.98, 0));
+      chassis.add(box(0.75, 0.12, 3.8, chromeMat, 0, 2.34, -0.45));
+      const blueLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.18, 12), new THREE.MeshBasicMaterial({ color: 0x1e88e5 }));
+      blueLamp.position.set(0, 2.34, zF - 0.6);
+      chassis.add(blueLamp);
+      root.userData.sirens = [blueLamp];
+    } else if (type === 'van') {
+      // Номер маршрута на жёлтой маршрутке
+      chassis.add(box(0.65, 0.18, 0.05, darkMat, 0, 1.78, zF - 0.35));
     }
-
-    // Фары и номера
-    chassis.add(box(0.32, 0.16, 0.08, lightMat, -0.64, 0.66, zF + 0.08));
-    chassis.add(box(0.32, 0.16, 0.08, lightMat, 0.64, 0.66, zF + 0.08));
-    chassis.add(box(0.34, 0.16, 0.08, rearMat, -0.64, 0.68, zR - 0.05));
-    chassis.add(box(0.34, 0.16, 0.08, rearMat, 0.64, 0.68, zR - 0.05));
-
-    // Мигалки
-    const blueLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.16, 12), new THREE.MeshBasicMaterial({ color: 0x1e88e5 }));
-    blueLamp.position.set(0, isFire ? 2.38 : 2.08, zF - 0.7);
-    chassis.add(blueLamp);
-    root.userData.sirens = [blueLamp];
   } else {
-    if (!cachedSedanGeo) cachedSedanGeo = makeSedanBodyGeo();
-    const body = new THREE.Mesh(cachedSedanGeo, bodyMat);
-    body.castShadow = true;
-    body.receiveShadow = true;
-    chassis.add(body);
+    const isSuv = type === 'suv';
+    const roofY = isSuv ? 1.30 : 1.15;
+    chassis.add(box(1.52, isSuv ? 0.48 : 0.42, isSuv ? 2.15 : 1.56, glassMat, 0, roofY, isSuv ? -0.45 : -0.22));
+    chassis.add(box(1.44, 0.50, 0.08, glassMat, 0, roofY - 0.01, 0.72, -0.62));
+    chassis.add(box(1.42, 0.48, 0.08, glassMat, 0, roofY - 0.01, isSuv ? -1.88 : -1.12, 0.65));
 
-    // Стёкла (врезаны поверх профиля)
-    chassis.add(box(1.48, 0.42, 1.56, glassMat, 0, 1.15, -0.22));
-    chassis.add(box(1.42, 0.48, 0.08, glassMat, 0, 1.14, 0.68, -0.66));
-    chassis.add(box(1.40, 0.48, 0.08, glassMat, 0, 1.14, -1.12, 0.68));
+    for (const sx of [-0.90, 0.90]) chassis.add(box(0.18, 0.10, 0.12, darkMat, sx, 0.95, 0.55));
+    chassis.add(box(0.88, 0.22, 0.08, darkMat, 0, 0.58, 2.13));
+    chassis.add(box(0.52, 0.12, 0.04, plateMat, 0, 0.38, 2.18));
+    chassis.add(box(0.52, 0.12, 0.04, plateMat, 0, 0.38, -2.14));
+    chassis.add(box(0.32, 0.14, 0.08, lightMat, -0.60, 0.65, 2.12));
+    chassis.add(box(0.32, 0.14, 0.08, lightMat, 0.60, 0.65, 2.12));
+    const tailL = box(0.34, 0.14, 0.08, rearMat.clone(), -0.60, 0.67, -2.09);
+    const tailR = box(0.34, 0.14, 0.08, rearMat.clone(), 0.60, 0.67, -2.09);
+    chassis.add(tailL, tailR);
+    root.userData.tails = [tailL, tailR];
 
-    // Зеркала, решётка, фары
-    for (const sx of [-0.88, 0.88]) {
-      chassis.add(box(0.18, 0.10, 0.12, darkMat, sx, 0.94, 0.55));
-    }
-    chassis.add(box(0.84, 0.22, 0.08, darkMat, 0, 0.58, 2.12));
-    chassis.add(box(0.32, 0.14, 0.08, lightMat, -0.60, 0.64, 2.11));
-    chassis.add(box(0.32, 0.14, 0.08, lightMat, 0.60, 0.64, 2.11));
-    chassis.add(box(0.34, 0.14, 0.08, rearMat, -0.60, 0.66, -2.08));
-    chassis.add(box(0.34, 0.14, 0.08, rearMat, 0.60, 0.66, -2.08));
-
-    // Если это МИЛИЦИЯ / ГАИ — синие полосы и люстра на крыше
     if (type === 'police') {
       const blueMat = new THREE.MeshBasicMaterial({ color: 0x1565c0 });
-      chassis.add(box(1.74, 0.20, 3.7, blueMat, 0, 0.68, 0));
-      chassis.add(box(1.40, 0.04, 0.90, blueMat, 0, 1.54, 1.25)); // капот
-      // Люстра (красный + синий маячки)
-      const bar = box(1.10, 0.08, 0.26, darkMat, 0, 1.56, -0.20);
+      chassis.add(box(1.76, 0.20, 3.7, blueMat, 0, 0.68, 0));
+      chassis.add(box(1.40, 0.04, 0.90, blueMat, 0, 1.50, 1.25));
+      const bar = box(1.10, 0.08, 0.26, darkMat, 0, 1.53, -0.20);
       const sBlue = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.13, 0.24), new THREE.MeshBasicMaterial({ color: 0x2979ff }));
-      sBlue.position.set(-0.28, 1.62, -0.20);
+      sBlue.position.set(-0.28, 1.59, -0.20);
       const sRed = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.13, 0.24), new THREE.MeshBasicMaterial({ color: 0xff1744 }));
-      sRed.position.set(0.28, 1.62, -0.20);
+      sRed.position.set(0.28, 1.59, -0.20);
       chassis.add(bar, sBlue, sRed);
       root.userData.sirens = [sBlue, sRed];
     }
   }
 
-  // Колёса скруглённые (покрышка + литой диск)
-  const wheelGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.26, 18);
+  // Колёса с литыми дисками
+  const rWheel = type === 'suv' || type === 'fire' ? 0.39 : 0.35;
+  const wheelGeo = new THREE.CylinderGeometry(rWheel, rWheel, 0.27, 20);
   wheelGeo.rotateZ(Math.PI / 2);
-  const rimGeo = new THREE.CylinderGeometry(0.21, 0.21, 0.28, 12);
+  const rimGeo = new THREE.CylinderGeometry(rWheel * 0.62, rWheel * 0.62, 0.285, 12);
   rimGeo.rotateZ(Math.PI / 2);
-  const zWheel = type === 'fire' ? 1.65 : 1.32;
-  const xWheel = (type === 'ambulance' || type === 'fire') ? 0.92 : 0.86;
+  const zWheel = isFire ? 1.65 : isTall ? 1.48 : 1.32;
+  const xWheel = isTall ? 0.93 : 0.87;
   const wheels = [];
   for (const [x, z] of [[-xWheel, zWheel], [xWheel, zWheel], [-xWheel, -zWheel], [xWheel, -zWheel]]) {
     const pivot = new THREE.Group();
-    pivot.position.set(x, 0.35, z);
-    const tire = new THREE.Mesh(wheelGeo, darkMat);
-    tire.castShadow = true;
-    pivot.add(tire);
+    pivot.position.set(x, rWheel, z);
+    pivot.add(new THREE.Mesh(wheelGeo, darkMat));
     pivot.add(new THREE.Mesh(rimGeo, chromeMat));
     root.add(pivot);
     wheels.push(pivot);
   }
   root.userData.wheels = wheels;
   root.userData.chassis = chassis;
+  root.userData.driver = driver;
+  root.userData.wheelR = rWheel;
   return root;
 }
 
+// Передаточные пороги (макс скорость в м/с на 1..5 передачах)
+const GEAR_MAX = [12.5, 23.0, 34.5, 44.5, 52.5];
+
 export class Car {
-  constructor(scene, x, z, heading, color, type = 'civil') {
+  constructor(scene, x, z, heading, color, type = 'civil', hasDriver = false) {
     this.type = type;
     this.color = color ?? CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)];
-    this.mesh = makeCarModel(this.color, type);
+    this.mesh = makeCarModel(this.color, type, hasDriver);
     scene.add(this.mesh);
     this.x = x; this.y = 0; this.z = z;
     this.vx = 0; this.vy = 0; this.vz = 0;
     this.heading = heading;
     this.steer = 0;
-    this.radius = type === 'fire' ? 2.4 : 1.95;
-    this.mass = type === 'fire' ? 3.5 : type === 'ambulance' ? 2.0 : 1.2;
+    this.radius = type === 'fire' ? 2.45 : 1.98;
+    this.mass = type === 'fire' ? 3.8 : (type === 'ambulance' || type === 'van') ? 2.1 : type === 'suv' ? 1.7 : 1.25;
     this.wheelSpin = 0;
     this.pitch = 0;
     this.roll = 0;
-    this.sirenOn = type !== 'civil';
-    this.aiTarget = null;
+    this.sirenOn = type === 'police' || type === 'ambulance' || type === 'fire';
+    this.gear = 1;
+    this.rpm = 900;
+    this.damage = 0;
     this.crash = 0;
-    this.sync(0);
+    this.setDriverVisible(hasDriver);
+    this.sync(0, false);
+  }
+
+  setDriverVisible(v) {
+    if (this.mesh.userData.driver) this.mesh.userData.driver.visible = v;
   }
 
   get speed() {
@@ -255,33 +263,74 @@ export class Car {
     let fwd = this.vx * fx + this.vz * fz;
     let side = this.vx * rx + this.vz * rz;
 
-    const MAX_FWD = this.type === 'police' ? 52 : this.type === 'fire' ? 36 : 45;
+    const topMult = this.type === 'police' ? 1.06 : this.type === 'fire' ? 0.72 : this.type === 'van' ? 0.82 : 1.0;
+    const maxSpeed = 51 * topMult * (1 - Math.min(0.45, this.damage * 0.004));
     const MAX_REV = 12;
+
     const prevFwd = fwd;
     const prevSide = side;
+    let braking = false;
+
+    // Расчёт текущей передачи и RPM
+    const absFwd = Math.abs(fwd);
+    if (fwd < -0.5) {
+      this.gear = 'R';
+      this.rpm = 1100 + (absFwd / MAX_REV) * 4800;
+    } else if (absFwd < 0.3 && (!input || !input.forward)) {
+      this.gear = 'N';
+      this.rpm += (850 - this.rpm) * Math.min(1, dt * 6);
+    } else {
+      let g = 1;
+      for (let i = 0; i < GEAR_MAX.length; i++) {
+        if (absFwd > GEAR_MAX[i] * topMult) g = Math.min(5, i + 2);
+      }
+      this.gear = g;
+      const prevCeiling = g > 1 ? GEAR_MAX[g - 2] * topMult * 0.65 : 0;
+      const curCeiling = GEAR_MAX[g - 1] * topMult;
+      const ratio = Math.max(0, Math.min(1, (absFwd - prevCeiling) / (curCeiling - prevCeiling || 1)));
+      this.rpm = 1600 + ratio * 5100;
+    }
 
     if (input) {
-      if (input.forward) fwd += (fwd < 0 ? 25 : 13) * dt;
-      if (input.back) fwd -= (fwd > 0 ? 26 : 8) * dt;
-      const target = (input.left ? 1 : 0) - (input.right ? 1 : 0);
-      this.steer += (target - this.steer) * Math.min(1, dt * 7);
+      if (input.forward) {
+        if (fwd < -0.5) {
+          fwd += 28 * dt;
+          braking = true;
+        } else {
+          // Кривая тяги: на 1-й передаче резвее, к максималке тяга падает
+          const torque = Math.max(2.2, 13.5 * (1 - absFwd / (maxSpeed * 1.08)));
+          fwd += torque * dt;
+        }
+      }
+      if (input.back) {
+        if (fwd > 0.5) {
+          fwd -= 29 * dt; // реальные тормоза
+          braking = true;
+        } else {
+          fwd -= 7.5 * dt;
+        }
+      }
+      const targetSteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+      this.steer += (targetSteer - this.steer) * Math.min(1, dt * 7.5);
     } else {
       this.steer *= 0.88;
     }
 
-    if (!input || (!input.forward && !input.back)) {
-      fwd -= Math.sign(fwd) * Math.min(Math.abs(fwd), 4.5 * dt);
-    }
-    fwd -= fwd * 0.08 * dt;
-    fwd = Math.max(-MAX_REV, Math.min(MAX_FWD, fwd));
+    // Аэродинамическое сопротивление (квадрат скорости) + трение качения
+    const aeroDrag = 0.0042 * fwd * Math.abs(fwd);
+    const rolling = (!input || (!input.forward && !input.back)) ? Math.sign(fwd) * Math.min(Math.abs(fwd), 3.6 * dt) : 0;
+    fwd -= aeroDrag * dt + rolling;
+    fwd = Math.max(-MAX_REV, Math.min(maxSpeed, fwd));
 
+    // Боковое сцепление шин (на большой скорости или с ручником возможен занос)
     const handbrake = input && input.handbrake;
-    const grip = handbrake ? 1.8 : 9.5;
+    if (handbrake) braking = true;
+    const grip = handbrake ? 1.6 : Math.max(5.5, 10.5 - absFwd * 0.08);
     side -= side * Math.min(1, grip * dt);
-    if (handbrake) fwd -= Math.sign(fwd) * Math.min(Math.abs(fwd), 10 * dt);
+    if (handbrake) fwd -= Math.sign(fwd) * Math.min(Math.abs(fwd), 11 * dt);
 
-    const steerPower = Math.min(1, Math.abs(fwd) / 5.5) * (1 - Math.min(Math.abs(fwd) / 90, 0.45));
-    this.heading += this.steer * steerPower * 2.0 * dt * Math.sign(fwd) * (handbrake ? 1.45 : 1);
+    const steerPower = Math.min(1, absFwd / 4.5) * (1 - Math.min(absFwd / 75, 0.52));
+    this.heading += this.steer * steerPower * 2.05 * dt * Math.sign(fwd) * (handbrake ? 1.45 : 1);
 
     const nfx = Math.sin(this.heading), nfz = Math.cos(this.heading);
     this.vx = nfx * fwd + nfz * side;
@@ -296,7 +345,7 @@ export class Car {
       this.vy -= 18 * dt;
       this.y += this.vy * dt;
       if (this.y <= floorY) {
-        if (this.vy < -4) this.pitch -= 0.06; // просадка подвески при приземлении
+        if (this.vy < -4) this.pitch -= 0.07;
         this.y = floorY;
         this.vy = 0;
       }
@@ -312,25 +361,26 @@ export class Car {
       const vn = this.vx * res.nx + this.vz * res.nz;
       if (vn < 0) {
         this.crash = -vn;
+        if (this.crash > 6) this.damage = Math.min(100, this.damage + Math.round(this.crash * 1.1));
         this.vx -= res.nx * vn * 1.35;
         this.vz -= res.nz * vn * 1.35;
-        this.vx *= 0.68; this.vz *= 0.68;
+        this.vx *= 0.65; this.vz *= 0.65;
       }
     }
 
-    // Крен кузова и продольная раскачка (физика подвески)
+    // Физика подвески
     const accelFwd = (fwd - prevFwd) / (dt || 0.016);
     const accelSide = (side - prevSide) / (dt || 0.016);
-    const targetPitch = Math.max(-0.06, Math.min(0.06, -accelFwd * 0.0025));
-    const targetRoll = Math.max(-0.08, Math.min(0.08, accelSide * 0.004 + this.steer * Math.min(1, Math.abs(fwd) / 20) * 0.03));
+    const targetPitch = Math.max(-0.07, Math.min(0.07, -accelFwd * 0.0028));
+    const targetRoll = Math.max(-0.09, Math.min(0.09, accelSide * 0.0042 + this.steer * Math.min(1, absFwd / 18) * 0.032));
     this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 8);
     this.roll += (targetRoll - this.roll) * Math.min(1, dt * 8);
 
-    this.wheelSpin += fwd * dt / 0.35;
-    this.sync(dt);
+    this.wheelSpin += fwd * dt / (this.mesh.userData.wheelR || 0.35);
+    this.sync(dt, braking);
   }
 
-  sync(dt = 0.016) {
+  sync(dt = 0.016, braking = false) {
     this.mesh.position.set(this.x, this.y, this.z);
     this.mesh.rotation.y = this.heading;
     const chassis = this.mesh.userData.chassis;
@@ -345,7 +395,13 @@ export class Car {
     }
     w[0].rotation.order = w[1].rotation.order = 'YXZ';
 
-    // Мигалки у спецтранспорта
+    const tails = this.mesh.userData.tails;
+    if (tails) {
+      const hex = braking ? 0xff1744 : 0x880e0e;
+      tails[0].material.color.setHex(hex);
+      tails[1].material.color.setHex(hex);
+    }
+
     const sirens = this.mesh.userData.sirens;
     if (sirens && this.sirenOn) {
       const phase = Math.floor(performance.now() / 180) % 2;

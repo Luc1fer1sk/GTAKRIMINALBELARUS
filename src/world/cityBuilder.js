@@ -310,40 +310,105 @@ function centroid(pts) {
   return [sx / n, sz / n];
 }
 
-// Текстура фасада с швами панелей, окнами с рамами и разным светом в комнатах
+// Текстура фасада (256x256): швы панелей, стеклопакеты с отражением, подоконники, балконы
 function makeFacadeTexture() {
   const c = document.createElement('canvas');
-  c.width = 128; c.height = 128;
+  c.width = 256; c.height = 256;
   const g = c.getContext('2d');
-  g.fillStyle = '#f2f2f0';
-  g.fillRect(0, 0, 128, 128);
-  // швы панелей
-  g.fillStyle = 'rgba(0,0,0,0.08)';
-  g.fillRect(0, 0, 128, 3);
-  g.fillRect(0, 0, 2, 128);
-  // окно
-  g.fillStyle = '#334252';
-  g.fillRect(28, 28, 72, 66);
-  // отражение неба в стекле
-  const grad = g.createLinearGradient(0, 28, 0, 94);
-  grad.addColorStop(0, '#6a89a8');
-  grad.addColorStop(1, '#394c5e');
+  g.fillStyle = '#efefef';
+  g.fillRect(0, 0, 256, 256);
+  // фактура бетона/штукатурки
+  for (let i = 0; i < 600; i++) {
+    g.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.025)' : 'rgba(255,255,255,0.03)';
+    g.fillRect((i * 97) % 256, (i * 53) % 256, 4, 4);
+  }
+  // межпанельные швы
+  g.fillStyle = 'rgba(0,0,0,0.12)';
+  g.fillRect(0, 0, 256, 5);
+  g.fillRect(0, 0, 4, 256);
+  // проём окна
+  g.fillStyle = '#25313e';
+  g.fillRect(54, 54, 148, 134);
+  // градиент стекла (отражение неба)
+  const grad = g.createLinearGradient(0, 54, 0, 188);
+  grad.addColorStop(0, '#7ba2c7');
+  grad.addColorStop(0.6, '#48637c');
+  grad.addColorStop(1, '#2a3947');
   g.fillStyle = grad;
-  g.fillRect(32, 32, 30, 58);
-  g.fillRect(66, 32, 30, 58);
-  // переплёт рамы
-  g.fillStyle = '#e8e8e8';
-  g.fillRect(62, 28, 4, 66);
-  // подоконник
-  g.fillStyle = '#c8c8c8';
-  g.fillRect(24, 94, 80, 6);
+  g.fillRect(62, 62, 62, 118);
+  g.fillRect(132, 62, 62, 118);
+  // белая рама стеклопакета
+  g.fillStyle = '#f5f5f5';
+  g.fillRect(124, 54, 8, 134);
+  g.fillRect(54, 54, 148, 6);
+  // подоконник с тенью
+  g.fillStyle = '#c5c7ca';
+  g.fillRect(46, 188, 164, 10);
+  g.fillStyle = 'rgba(0,0,0,0.18)';
+  g.fillRect(48, 198, 160, 6);
 
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   t.magFilter = THREE.LinearFilter;
   return t;
+}
+
+// Здание и вывеска Барановичского ГОВД (ул. Чкалова, 5: x=642.8, z=161.5)
+export const GOVD_POS = { x: 642.8, z: 161.5 };
+
+function buildGOVDLandmark(group) {
+  const g = new THREE.Group();
+  g.position.set(GOVD_POS.x, 0, GOVD_POS.z);
+
+  // Асфальтовая площадка перед ГОВД
+  const pad = new THREE.Mesh(
+    new THREE.PlaneGeometry(34, 26),
+    new THREE.MeshStandardMaterial({ color: 0x35373b, roughness: 0.9 })
+  );
+  pad.rotation.x = -Math.PI / 2;
+  pad.position.y = 0.16;
+  g.add(pad);
+
+  // Вывеска «БАРАНОВИЧСКИЙ ГОВД • УЛ. ЧКАЛОВА, 5»
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#12223d';
+  ctx.fillRect(0, 0, 512, 128);
+  ctx.strokeStyle = '#ffd54f';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(4, 4, 504, 120);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 34px Segoe UI, Arial';
+  ctx.textAlign = 'center';
+  ctx.fillText('БАРАНОВИЧСКИЙ ГОВД', 256, 58);
+  ctx.fillStyle = '#ffd54f';
+  ctx.font = 'bold 22px Segoe UI, Arial';
+  ctx.fillText('ул. Чкалова, 5 • 102', 256, 98);
+  const signTex = new THREE.CanvasTexture(c);
+  signTex.colorSpace = THREE.SRGBColorSpace;
+
+  const signBoard = new THREE.Mesh(
+    new THREE.BoxGeometry(8.5, 2.2, 0.25),
+    new THREE.MeshBasicMaterial({ map: signTex })
+  );
+  signBoard.position.set(0, 5.2, -11);
+  g.add(signBoard);
+
+  // Опоры для вывески и шлагбаум
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x454a50, metalness: 0.5, roughness: 0.4 });
+  for (const sx of [-3.8, 3.8]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 5.2, 8), postMat);
+    post.position.set(sx, 2.6, -11);
+    g.add(post);
+  }
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.12, 0.12), new THREE.MeshBasicMaterial({ color: 0xd32f2f }));
+  bar.position.set(0, 1.1, 10);
+  g.add(bar);
+
+  group.add(g);
 }
 
 // Процедурная текстура травы/земли, чтобы не была одним цветом
@@ -478,9 +543,9 @@ export function buildCity(map) {
   const group = new THREE.Group();
   group.name = 'city';
 
-  const flatMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const flatMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.05 });
   const facadeTex = makeFacadeTexture();
-  const buildingMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: facadeTex });
+  const buildingMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: facadeTex, roughness: 0.72, metalness: 0.08 });
 
   const ground = new Layer(flatMat, false, false);
   const roads = new Layer(flatMat, false, false);
@@ -626,5 +691,6 @@ export function buildCity(map) {
   structures.addTo(group);
   buildings.addTo(group);
   buildProps(map, group);
+  buildGOVDLandmark(group);
   return group;
 }
