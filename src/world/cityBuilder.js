@@ -37,13 +37,18 @@ function rgb(hex, jitter = 0, seed = 0) {
 class Bucket {
   constructor() { this.pos = []; this.nor = []; this.col = []; this.uv = []; }
 
-  tri(a, b, c, n, color, ua = [0.01, 0.01], ub = ua, uc = ua) {
+  tri(a, b, c, n, color, ua = [0.01, 0.01], ub = ua, uc = ua, ca = 1, cb = 1, cc = 1) {
     const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
     const acx = c[0] - a[0], acy = c[1] - a[1], acz = c[2] - a[2];
     const cx = aby * acz - abz * acy, cy = abz * acx - abx * acz, cz = abx * acy - aby * acx;
-    if (cx * n[0] + cy * n[1] + cz * n[2] < 0) { [b, c] = [c, b]; [ub, uc] = [uc, ub]; }
+    if (cx * n[0] + cy * n[1] + cz * n[2] < 0) {
+      [b, c] = [c, b]; [ub, uc] = [uc, ub]; [cb, cc] = [cc, cb];
+    }
     this.pos.push(...a, ...b, ...c);
-    for (let i = 0; i < 3; i++) { this.nor.push(n[0], n[1], n[2]); this.col.push(color[0], color[1], color[2]); }
+    this.nor.push(n[0], n[1], n[2], n[0], n[1], n[2], n[0], n[1], n[2]);
+    this.col.push(color[0] * ca, color[1] * ca, color[2] * ca);
+    this.col.push(color[0] * cb, color[1] * cb, color[2] * cb);
+    this.col.push(color[0] * cc, color[1] * cc, color[2] * cc);
     this.uv.push(...ua, ...ub, ...uc);
   }
 
@@ -60,9 +65,15 @@ class Bucket {
     this.uv.push(...ua, ...ub, ...uc);
   }
 
-  quad(a, b, c, d, n, color, uvs) {
-    if (uvs) { this.tri(a, b, c, n, color, uvs[0], uvs[1], uvs[2]); this.tri(a, c, d, n, color, uvs[0], uvs[2], uvs[3]); }
-    else { this.tri(a, b, c, n, color); this.tri(a, c, d, n, color); }
+  quad(a, b, c, d, n, color, uvs, ao = null) {
+    const k0 = ao ? ao[0] : 1, k1 = ao ? ao[1] : 1, k2 = ao ? ao[2] : 1, k3 = ao ? ao[3] : 1;
+    if (uvs) {
+      this.tri(a, b, c, n, color, uvs[0], uvs[1], uvs[2], k0, k1, k2);
+      this.tri(a, c, d, n, color, uvs[0], uvs[2], uvs[3], k0, k2, k3);
+    } else {
+      this.tri(a, b, c, n, color, undefined, undefined, undefined, k0, k1, k2);
+      this.tri(a, c, d, n, color, undefined, undefined, undefined, k0, k2, k3);
+    }
   }
 
   quadAny(a, b, c, d, color, uvs) {
@@ -334,24 +345,30 @@ function centroid(pts) {
   return [sx / n, sz / n];
 }
 
-// Текстура фасада (256x256): реальная фототекстура штукатурки/бетона с Poly Haven + окна с отражением
-function makeFacadeTexture() {
+// Текстура фасада (256x256): реальная фототекстура Poly Haven (штукатурка / кирпич / офис) + окна с отражением
+function makeFacadeTexture(texFile = 'plaster_diff.jpg', warmWindows = false) {
   const c = document.createElement('canvas');
   c.width = 256; c.height = 256;
   const g = c.getContext('2d');
 
   const drawOverlay = () => {
-    // межпанельные швы
-    g.fillStyle = 'rgba(0,0,0,0.14)';
+    // межпанельные швы / цокольные линии
+    g.fillStyle = 'rgba(0,0,0,0.16)';
     g.fillRect(0, 0, 256, 5);
     g.fillRect(0, 0, 4, 256);
     // проём окна
-    g.fillStyle = '#202b36';
+    g.fillStyle = '#1d2630';
     g.fillRect(54, 54, 148, 134);
     const grad = g.createLinearGradient(0, 54, 0, 188);
-    grad.addColorStop(0, '#7ba2c7');
-    grad.addColorStop(0.6, '#48637c');
-    grad.addColorStop(1, '#263442');
+    if (warmWindows) {
+      grad.addColorStop(0, '#789cc2');
+      grad.addColorStop(0.65, '#46617a');
+      grad.addColorStop(1, '#314456');
+    } else {
+      grad.addColorStop(0, '#8db4d8');
+      grad.addColorStop(0.55, '#506f8c');
+      grad.addColorStop(1, '#28394a');
+    }
     g.fillStyle = grad;
     g.fillRect(62, 62, 62, 118);
     g.fillRect(132, 62, 62, 118);
@@ -360,11 +377,11 @@ function makeFacadeTexture() {
     g.fillRect(54, 54, 148, 6);
     g.fillStyle = '#b9bcc0';
     g.fillRect(46, 188, 164, 10);
-    g.fillStyle = 'rgba(0,0,0,0.20)';
+    g.fillStyle = 'rgba(0,0,0,0.22)';
     g.fillRect(48, 198, 160, 6);
   };
 
-  g.fillStyle = '#eae8e3';
+  g.fillStyle = texFile.includes('brick') ? '#c49682' : '#eae8e3';
   g.fillRect(0, 0, 256, 256);
   drawOverlay();
 
@@ -380,7 +397,7 @@ function makeFacadeTexture() {
     drawOverlay();
     t.needsUpdate = true;
   };
-  img.src = import.meta.env.BASE_URL + 'textures/plaster_diff.jpg';
+  img.src = import.meta.env.BASE_URL + 'textures/' + texFile;
   return t;
 }
 
@@ -837,6 +854,27 @@ function buildCenterDistrict(group, waterMat, index) {
     makeSign('ВОИНСКАЯ ЧАСТЬ • ВХОД ЗАПРЕЩЁН', mb.name, mb.x, mb.z + 25.5, '#2b381e', '#ff5252');
   }
 
+  // --- Свято-Покровский собор (-754.7, 33.2): белые стены + лазурные (голубые) купола ---
+  const sobor = new THREE.Group();
+  sobor.position.set(-754.7, 0, 33.2);
+  const azureMat = new THREE.MeshStandardMaterial({ color: 0x1976d2, metalness: 0.45, roughness: 0.25 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xffd54f, metalness: 0.85, roughness: 0.2 });
+  for (const [dx, dz, hDome, rDome] of [[0, 0, 18, 3.6], [0, 8, 22, 2.5], [-6, -5, 16, 2.0], [6, -5, 16, 2.0]]) {
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(rDome, 14, 10), azureMat);
+    dome.scale.set(1, 1.3, 1);
+    dome.position.set(dx, hDome, dz);
+    const cross = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.4, 0.18), goldMat);
+    cross.position.set(dx, hDome + rDome * 1.45, dz);
+    const crossBar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.18, 0.18), goldMat);
+    crossBar.position.set(dx, hDome + rDome * 1.45 + 0.4, dz);
+    sobor.add(dome, cross, crossBar);
+  }
+  center.add(sobor);
+  makeSign('СВЯТО-ПОКРОВСКИЙ СОБОР', 'ул. Куйбышева • Барановичи', -754.7, 50.0, '#102a43', '#81d4fa');
+
+  // --- Вокзал Барановичи-Полесские (280, 950): исторический красный кирпич ---
+  makeSign('ВОКЗАЛ «БАРАНОВИЧИ-ПОЛЕССКИЕ»', 'Беларуская чыгунка', 280.0, 915.0, '#4a1812', '#ffd54f');
+
   group.add(center);
 }
 
@@ -854,8 +892,9 @@ export function buildCity(map, index = null) {
     roughness: 0.82,
     metalness: 0.05,
   });
-  const facadeTex = makeFacadeTexture();
-  const plasterNor = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'textures/plaster_nor.jpg');
+  const texLoader = new THREE.TextureLoader();
+  const facadeTex = makeFacadeTexture('plaster_diff.jpg', true);
+  const plasterNor = texLoader.load(import.meta.env.BASE_URL + 'textures/plaster_nor.jpg');
   plasterNor.wrapS = plasterNor.wrapT = THREE.RepeatWrapping;
   const buildingMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -865,6 +904,19 @@ export function buildCity(map, index = null) {
     roughness: 0.72,
     metalness: 0.08,
   });
+
+  const brickTex = makeFacadeTexture('brick_diff.jpg', false);
+  const brickNor = texLoader.load(import.meta.env.BASE_URL + 'textures/brick_nor.jpg');
+  brickNor.wrapS = brickNor.wrapT = THREE.RepeatWrapping;
+  const brickMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    map: brickTex,
+    normalMap: brickNor,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughness: 0.78,
+    metalness: 0.05,
+  });
+
   const waterMat = makeWaterMaterial();
 
   const ground = new Layer(flatMat, false, false);
@@ -872,6 +924,7 @@ export function buildCity(map, index = null) {
   const roads = new Layer(roadMat, false, false);
   const structures = new Layer(flatMat, false, false);
   const buildings = new Layer(buildingMat, false, false);
+  const brickBuildings = new Layer(brickMat, false, false);
 
   // Земля с текстурой травы
   const [W, H] = map.size;
@@ -945,7 +998,7 @@ export function buildCity(map, index = null) {
     const h = bd[0], kind = bd[1];
     const pts = bd.slice(2);
     const n = pts.length / 2;
-    const b = buildings.bucket(pts[0], pts[1]);
+    const b = (kind === 0) ? brickBuildings.bucket(pts[0], pts[1]) : buildings.bucket(pts[0], pts[1]);
     const palette = BUILDING_COLORS[kind] ?? BUILDING_COLORS[6];
     const wallColor = rgb(palette[Math.floor(hashRand(bi) * palette.length)], 0.06, bi + 1);
     const ccw = signedArea(pts) > 0;
@@ -970,7 +1023,8 @@ export function buildCity(map, index = null) {
       } else {
         uvs = [PLAIN, PLAIN, PLAIN, PLAIN];
       }
-      b.quad([x0, 0, z0], [x1, 0, z1], [x1, h, z1], [x0, h, z0], normal, wallColor, uvs);
+      // Vertex AO: лёгкое затенение у земли (0.76), верх светлый (1.0)
+      b.quad([x0, 0, z0], [x1, 0, z1], [x1, h, z1], [x0, h, z0], normal, wallColor, uvs, [0.76, 0.76, 1.0, 1.0]);
       along += len;
     }
 
@@ -1029,6 +1083,7 @@ export function buildCity(map, index = null) {
   roads.addTo(group);
   structures.addTo(group);
   buildings.addTo(group);
+  brickBuildings.addTo(group);
   buildProps(map, group, index);
   buildGOVDLandmark(group);
   buildCenterDistrict(group, waterMat, index);
