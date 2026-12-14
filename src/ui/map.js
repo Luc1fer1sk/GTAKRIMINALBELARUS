@@ -104,6 +104,21 @@ export class MapRenderer {
       g.beginPath(); g.arc(gx, gz, 7, 0, Math.PI * 2); g.fill(); g.stroke();
       g.fillStyle = '#ffd54f'; g.fillText(label, gx, gz - 12);
     }
+    // Ключевые районы, СТО и Евроопт
+    const pois = [
+      ['Ледовый дворец (Северный)', -1017.3, -1716.5, '#4fc3f7'],
+      ['ДК Текстильщиков (Текстильный)', 1766.5, -1597.6, '#ffab91'],
+      ['Евроопт', -45, -15, '#69f0ae'],
+      ['СТО Тюнинг', 210, 85, '#ff9800'],
+      ['СТО Северный', -920, -1580, '#ff9800'],
+      ['Евроопт Текстильный', 1650, -1520, '#69f0ae'],
+    ];
+    for (const [label, px0, pz0, col] of pois) {
+      const px = this.px(px0), pz = this.pz(pz0);
+      g.fillStyle = col; g.strokeStyle = '#000'; g.lineWidth = 2;
+      g.beginPath(); g.arc(px, pz, 6, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.fillStyle = col; g.fillText(label, px, pz - 11);
+    }
     g.fillStyle = '#ff1744'; g.strokeStyle = '#fff'; g.lineWidth = 3;
     g.beginPath(); g.arc(this.px(x), this.pz(z), 9, 0, Math.PI * 2); g.fill(); g.stroke();
     g.font = 'bold 40px Segoe UI, Arial'; g.textAlign = 'left';

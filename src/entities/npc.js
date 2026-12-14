@@ -87,6 +87,9 @@ export class NPC {
     this.knockedTimer = 0;
     this.talking = false;
     this.inOPG = false;
+    this.hp = 100;
+    this.hostile = false;
+    this.hitCooldown = 0;
     this.chatPartner = null;
     this.chatTimer = 0;
     this.chatCooldown = 4 + Math.random() * 12;
@@ -158,7 +161,7 @@ export class NPC {
     const distToPlayer = Math.hypot(dxToPlayer, dzToPlayer);
 
     if (this.inOPG) {
-      // Участник ОПГ игрока следует за ним и не теряется, если игрок уехал далеко
+      // Участник ОПГ игрока следует за ним и бьёт враждебных NPC рядом!
       if (distToPlayer > 55) {
         const res = index.resolveCircle(targetPos.x - Math.sin(this.heading) * 14, targetPos.z - Math.cos(this.heading) * 14, 0.8);
         this.x = res.x; this.z = res.z;
@@ -169,6 +172,10 @@ export class NPC {
         moveSpeed = 0;
         this.heading = Math.atan2(dxToPlayer, dzToPlayer);
       }
+    } else if (this.hostile && distToPlayer < 45) {
+      // Враждебный NPC догоняет и бьёт игрока
+      this.heading = Math.atan2(dxToPlayer, dzToPlayer);
+      moveSpeed = 5.1;
     } else if (this.role === 'police' && wantedLevel > 0 && distToPlayer < 110) {
       this.heading = Math.atan2(dxToPlayer, dzToPlayer);
       moveSpeed = 5.6;
@@ -205,6 +212,23 @@ export class NPC {
     this.knockedTimer = 4.5;
     this.vx = ix;
     this.vz = iz;
+  }
+
+  takeHit(dmg, ix, iz) {
+    this.hp -= dmg;
+    this.vx = ix;
+    this.vz = iz;
+    if (this.hp <= 0) {
+      this.knockDown(ix * 1.4, iz * 1.4);
+      this.hostile = false;
+      this.hp = 100;
+      return true; // нокаут!
+    }
+    if (!this.inOPG) {
+      this.hostile = true;
+      this.say(pick(['Ах ты сука!', 'Ща пизды получишь!', 'Бей его!']), 2.5);
+    }
+    return false;
   }
 
   sync(dt, speed) {

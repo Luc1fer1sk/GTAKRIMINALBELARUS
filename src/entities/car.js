@@ -256,8 +256,33 @@ export class Car {
     this.fireTimer = 0;
     this.exploded = false;
     this.crash = 0;
+    this.engineLevel = 0;
+    this.hasNitro = false;
+    this.hasSpoiler = false;
     this.setDriverVisible(hasDriver);
     this.sync(0, false);
+  }
+
+  repair() {
+    this.damage = 0;
+    this.fireTimer = 0;
+    this.exploded = false;
+    if (this.mesh.userData.bodyMat) this.mesh.userData.bodyMat.color.setHex(this.color);
+  }
+
+  setPaint(hex) {
+    this.color = hex;
+    if (this.mesh.userData.bodyMat) this.mesh.userData.bodyMat.color.setHex(hex);
+  }
+
+  addSpoiler() {
+    if (this.hasSpoiler || !this.mesh.userData.chassis) return;
+    this.hasSpoiler = true;
+    const spMat = new THREE.MeshStandardMaterial({ color: 0x151518, roughness: 0.3, metalness: 0.6 });
+    const ch = this.mesh.userData.chassis;
+    ch.add(box(1.48, 0.06, 0.24, spMat, 0, 1.06, -1.92));
+    ch.add(box(0.06, 0.18, 0.16, spMat, -0.52, 0.96, -1.92));
+    ch.add(box(0.06, 0.18, 0.16, spMat, 0.52, 0.96, -1.92));
   }
 
   applyDamage(amount, effects) {
@@ -316,9 +341,15 @@ export class Car {
     let fwd = this.vx * fx + this.vz * fz;
     let side = this.vx * rx + this.vz * rz;
 
-    const topMult = this.type === 'police' ? 1.06 : this.type === 'fire' ? 0.72 : this.type === 'van' ? 0.82 : 1.0;
+    const topMult = (this.type === 'police' ? 1.06 : this.type === 'fire' ? 0.72 : this.type === 'van' ? 0.82 : 1.0)
+      * (1 + this.engineLevel * 0.22);
     const dmgPenalty = this.damage > 60 ? Math.min(0.4, (this.damage - 60) * 0.01) : 0;
-    const maxSpeed = 51 * topMult * (1 - dmgPenalty);
+    const nitroBoost = (this.hasNitro && input && input.run && input.forward) ? 1.45 : 1.0;
+    if (nitroBoost > 1 && effects) {
+      const fx0 = Math.sin(this.heading), fz0 = Math.cos(this.heading);
+      effects.emitFire(this.x - fx0 * 2.1, this.y + 0.35, this.z - fz0 * 2.1, 0.55);
+    }
+    const maxSpeed = 51 * topMult * nitroBoost * (1 - dmgPenalty);
     const MAX_REV = 12;
 
     const prevFwd = fwd;
@@ -352,7 +383,7 @@ export class Car {
           braking = true;
         } else {
           // Кривая тяги: на 1-й передаче резвее, к максималке тяга падает
-          const torque = Math.max(2.2, 13.5 * (1 - absFwd / (maxSpeed * 1.08)));
+          const torque = Math.max(2.2, 13.5 * (1 + this.engineLevel * 0.28) * nitroBoost * (1 - absFwd / (maxSpeed * 1.08)));
           fwd += torque * dt;
         }
       }

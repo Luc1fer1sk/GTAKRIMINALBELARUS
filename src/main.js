@@ -12,6 +12,8 @@ import { spawnSpecialVehicles, dispatchService, updateTrafficAI, resolveCollisio
 import { TrafficLights } from './world/trafficLights.js';
 import { EffectsSystem } from './world/effects.js';
 import { TaxiJob } from './world/jobs.js';
+import { TrainSystem } from './world/trains.js';
+import { CityPlaces } from './world/places.js';
 import { MapRenderer } from './ui/map.js';
 import { DialogUI } from './ui/dialog.js';
 import { playToiletCutscene } from './cutscene/toiletCutscene.js';
@@ -121,6 +123,8 @@ async function main() {
   const trafficLights = new TrafficLights(scene, index);
   const effects = new EffectsSystem(scene);
   const taxi = new TaxiJob(scene, index);
+  const trains = new TrainSystem(scene, map);
+  const places = new CityPlaces(scene);
   const mapRenderer = new MapRenderer(map);
   $('loading-bar').style.width = '100%';
 
@@ -233,9 +237,22 @@ async function main() {
         showToast(`Такси: отвези пассажира на ${taxi.targetName} (+${taxi.reward} BYN)`, 4.5);
       }
     }
-    if (e.code === 'KeyE' && !paused && !currentCar) {
-      const npc = nearestNPC(3.8);
-      if (npc) dialog.open(npc);
+    if (e.code === 'KeyV' && !paused && !currentCar) doMeleeAttack();
+    if (e.code === 'KeyE' && !paused) {
+      const p = activePos();
+      const pl = places.nearest(p.x, p.z, 7.5);
+      if (pl && pl.kind === 'shop' && !currentCar) {
+        dialog.openShop(pl, player);
+        return;
+      }
+      if (pl && pl.kind === 'sto' && currentCar) {
+        dialog.openSTO(pl, currentCar, player);
+        return;
+      }
+      if (!currentCar) {
+        const npc = nearestNPC(3.8);
+        if (npc) dialog.open(npc);
+      }
     }
     if (!paused && !currentCar && e.code === 'Digit1') {
       const p = activePos();
@@ -264,8 +281,34 @@ async function main() {
   window.addEventListener('keyup', (e) => keys.delete(e.code));
   window.addEventListener('blur', () => keys.clear());
 
+  function doMeleeAttack() {
+    if (!player.punch()) return;
+    const dmg = player.hasBat ? 55 : 28;
+    const fx = Math.sin(player.heading), fz = Math.cos(player.heading);
+    for (const n of npcs) {
+      if (n.knockedTimer > 0) continue;
+      const dx = n.x - player.x, dz = n.z - player.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 2.3 && (dx * fx + dz * fz) / (d || 1) > 0.15) {
+        const ko = n.takeHit(dmg, fx * 7, fz * 7);
+        if (n.role === 'police') gameState.addWanted(1);
+        if (ko) {
+          const drop = 10 + Math.floor(Math.random() * 16);
+          player.money += drop;
+          showToast(`Нокаут! Подобрано ${drop} BYN`, 2.5);
+        }
+        break;
+      }
+    }
+  }
+
   let mouseDown = false;
-  window.addEventListener('mousedown', () => { mouseDown = true; });
+  window.addEventListener('mousedown', (e) => {
+    mouseDown = true;
+    if (e.button === 0 && document.pointerLockElement === canvas && !paused && !currentCar && !dialog.isOpen && !inCutscene) {
+      doMeleeAttack();
+    }
+  });
   window.addEventListener('mouseup', () => { mouseDown = false; });
 
   let camYaw = sh, camPitch = 0.25, lastMouse = 0;
@@ -404,6 +447,7 @@ async function main() {
         cityGroup.userData.waterMaterial.uniforms.uTime.value = clock.elapsedTime;
       }
       trafficLights.update(clock.elapsedTime);
+      trains.update(dt, currentCar, player);
       effects.update(dt);
       if (arrestCooldown > 0) arrestCooldown -= dt;
       if (gaiCooldown > 0) gaiCooldown -= dt;
@@ -420,7 +464,24 @@ async function main() {
       const targetPos = activePos();
       updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, npcs, wanted, trafficLights, effects, handleCarExplosion);
       updateNPCSocialAndCrowd(npcs, index, targetPos.x, targetPos.z, cars, wanted, player.hp);
-      for (const n of npcs) n.update(dt, index, targetPos, wanted);
+      for (const n of npcs) {
+        n.update(dt, index, targetPos, wanted);
+        if (n.hitCooldown > 0) n.hitCooldown -= dt;
+        if (n.hostile && !currentCar && n.knockedTimer <= 0 && n.hitCooldown <= 0 && Math.hypot(n.x - player.x, n.z - player.z) < 1.7) {
+          n.hitCooldown = 1.2;
+          player.hp = Math.max(0, player.hp - 8);
+          shake = 0.35;
+        }
+        if (n.inOPG && n.hitCooldown <= 0) {
+          for (const enemy of npcs) {
+            if ((enemy.hostile || (enemy.role === 'police' && wanted > 0)) && enemy.knockedTimer <= 0 && Math.hypot(enemy.x - n.x, enemy.z - n.z) < 2.2) {
+              n.hitCooldown = 1.0;
+              enemy.takeHit(35, (enemy.x - n.x) * 3, (enemy.z - n.z) * 3);
+              break;
+            }
+          }
+        }
+      }
       resolveCollisions(cars, currentCar, npcs, player, (dv) => gameState.addWanted(dv), effects);
 
       // ГАИ следит за скоростью (> 90 км/ч) и красным светом рядом с патрулём!
@@ -532,8 +593,12 @@ async function main() {
         $('wanted').textContent = wanted > 0 ? '★'.repeat(wanted) : '';
 
         const hint = $('hint');
+        const pCur = activePos();
+        const placeNear = places.nearest(pCur.x, pCur.z, 7.5);
         const npcNear = !currentCar ? nearestNPC(3.8) : null;
         if (toastTimer > 0) { hint.textContent = toastText; hint.classList.remove('hidden'); }
+        else if (placeNear && placeNear.kind === 'shop' && !currentCar) { hint.textContent = `E — зайти в ${placeNear.name}`; hint.classList.remove('hidden'); }
+        else if (placeNear && placeNear.kind === 'sto' && currentCar) { hint.textContent = `E — заехать в ${placeNear.name}`; hint.classList.remove('hidden'); }
         else if (npcNear && !dialog.isOpen) { hint.textContent = `E — поговорить с ${npcNear.name}`; hint.classList.remove('hidden'); }
         else if (!currentCar && nearestCar(4)) { hint.textContent = 'Нажми F, чтобы угнать тачку'; hint.classList.remove('hidden'); }
         else if (currentCar && Math.abs(currentCar.speed) <= 3 && performance.now() % 8000 < 2500) { hint.textContent = 'F — выйти из машины'; hint.classList.remove('hidden'); }

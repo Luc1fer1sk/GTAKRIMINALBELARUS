@@ -367,7 +367,27 @@ export class Player {
     this.grounded = true;
     this.hp = 100;
     this.money = 120;
+    this.hasBat = false;
+    this.attackTimer = 0;
     this.sync(0);
+  }
+
+  equipBat() {
+    if (this.hasBat) return;
+    this.hasBat = true;
+    const bat = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.036, 0.018, 0.78, 8),
+      new THREE.MeshStandardMaterial({ color: 0xb8864b, roughness: 0.6 })
+    );
+    bat.rotation.x = Math.PI / 2;
+    bat.position.set(0, -0.54, 0.36);
+    this.mesh.userData.armR.add(bat);
+  }
+
+  punch() {
+    if (this.attackTimer > 0) return false;
+    this.attackTimer = 0.36;
+    return true;
   }
 
   update(dt, input, camYaw, index) {
@@ -423,6 +443,7 @@ export class Player {
 
     const res = index.resolveCircle(this.x, this.z, this.radius);
     this.x = res.x; this.z = res.z;
+    if (this.attackTimer > 0) this.attackTimer = Math.max(0, this.attackTimer - dt);
     this.sync(dt, Math.hypot(this.vx, this.vz));
   }
 
@@ -434,7 +455,12 @@ export class Player {
     const a = Math.sin(this.walkPhase) * (speed > 5 ? 0.85 : 0.55);
     const { legL, legR, armL, armR } = this.mesh.userData;
     legL.rotation.x = a; legR.rotation.x = -a;
-    armL.rotation.x = -a; armR.rotation.x = a;
+    armL.rotation.x = -a;
+    if (this.attackTimer > 0) {
+      armR.rotation.x = -1.6 * Math.sin((this.attackTimer / 0.36) * Math.PI);
+    } else {
+      armR.rotation.x = a;
+    }
   }
 
   setVisible(v) { this.mesh.visible = v; }

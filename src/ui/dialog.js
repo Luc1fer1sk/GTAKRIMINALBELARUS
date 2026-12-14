@@ -207,6 +207,73 @@ export class DialogUI {
     if (document.pointerLockElement) document.exitPointerLock();
   }
 
+  openShop(place, player) {
+    if (this.isOpen) return;
+    this.activeNpc = null;
+    this.tree = {
+      options: [
+        {
+          label: 'Шаурма с вокзала (+40 HP) — 12 BYN',
+          reply: player.money >= 12 ? 'Забирай, горячая! (+40 HP)' : 'Не хватает бабок!',
+          effect: () => { if (player.money >= 12) { player.money -= 12; player.hp = Math.min(100, player.hp + 40); } },
+        },
+        {
+          label: 'Аптечка (Полное лечение 100 HP) — 30 BYN',
+          reply: player.money >= 30 ? 'Готово, здоров как бык!' : 'Мало денег!',
+          effect: () => { if (player.money >= 30) { player.money -= 30; player.hp = 100; } },
+        },
+        {
+          label: 'Бейсбольная бита (в 2 раза сильнее удар!) — 45 BYN',
+          reply: player.hasBat ? 'У тебя уже есть бита!' : (player.money >= 45 ? 'Отличный выбор для разборок в Барановичах!' : 'Денег не хватает!'),
+          effect: () => { if (!player.hasBat && player.money >= 45) { player.money -= 45; player.equipBat(); } },
+        },
+        { label: 'Выйти из магазина', reply: 'Заходи ещё!', close: true },
+      ],
+    };
+    this.nameEl.textContent = place.name;
+    this.roleEl.textContent = `МАГАЗИН • БАЛАНС ${player.money} BYN`;
+    this.textEl.textContent = 'Здарова! Чё брать будешь? Есть еда, аптечки и бита для ОПГ.';
+    this._renderOptions();
+    this.box.classList.remove('hidden');
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  openSTO(place, car, player) {
+    if (this.isOpen) return;
+    this.activeNpc = null;
+    this.tree = {
+      options: [
+        {
+          label: `Полный ремонт кузова и двигателя (урон ${car.damage}%) — 40 BYN`,
+          reply: player.money >= 40 ? 'Всё заварили и покрасили, как новая!' : 'Нет бабок — чини сам!',
+          effect: () => { if (player.money >= 40) { player.money -= 40; car.repair(); } },
+        },
+        {
+          label: `Чип-тюнинг двигателя (сейчас Stage ${car.engineLevel}) — 80 BYN`,
+          reply: car.engineLevel >= 2 ? 'Уже максимум Stage 2!' : (player.money >= 80 ? 'Прошили мозги, теперь валит пиздец!' : 'Мало денег!'),
+          effect: () => { if (car.engineLevel < 2 && player.money >= 80) { player.money -= 80; car.engineLevel++; } },
+        },
+        {
+          label: 'Установить Нитро NOS (ускорение на Shift!) — 110 BYN',
+          reply: car.hasNitro ? 'Нитро уже стоит!' : (player.money >= 110 ? 'Баллон NOS в багажнике! Жми Shift на прямой!' : 'Не хватает бабок!'),
+          effect: () => { if (!car.hasNitro && player.money >= 110) { player.money -= 110; car.hasNitro = true; } },
+        },
+        {
+          label: 'Спойлер + Перекраска в «Чёрный Бумер» — 60 BYN',
+          reply: player.money >= 60 ? 'Чёткий пацанский аппарат получился!' : 'Денег не хватает!',
+          effect: () => { if (player.money >= 60) { player.money -= 60; car.setPaint(0x141619); car.addSpoiler(); } },
+        },
+        { label: 'Выехать с СТО', reply: 'Удачи на дорогах!', close: true },
+      ],
+    };
+    this.nameEl.textContent = place.name;
+    this.roleEl.textContent = `СТО & ТЮНИНГ • БАЛАНС ${player.money} BYN`;
+    this.textEl.textContent = 'Заезжай! Починим твою развалюху, поставим нитро, спойлер и прошьём мотор.';
+    this._renderOptions();
+    this.box.classList.remove('hidden');
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
   _renderOptions() {
     this.optsEl.innerHTML = '';
     this.tree.options.forEach((opt, idx) => {

@@ -705,6 +705,46 @@ function buildCenterDistrict(group, waterMat, index) {
   makeSign('КИНОТЕАТР «ОКТЯБРЬ»', 'ул. Ленина, 2 • Барановичи', 333.9, 33.2, '#4a1414', '#ffd54f');
   makeSign('ГОСТИНИЦА «ГОРИЗОНТ»', 'ул. Советская, 82', 60.1, 44.2, '#1b365d', '#81d4fa');
 
+  // --- Район СЕВЕРНЫЙ: Ледовый дворец (пр-т Советский, 20: -1017.3, -1716.5) ---
+  const ice = new THREE.Group();
+  ice.position.set(-1017.3, 0, -1716.5);
+  const icePlaza = new THREE.Mesh(
+    new THREE.PlaneGeometry(95, 75),
+    new THREE.MeshStandardMaterial({ color: 0x6c7278, roughness: 0.9 })
+  );
+  icePlaza.rotation.x = -Math.PI / 2;
+  icePlaza.position.y = 0.08;
+  // Купольная овальная крыша арены
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(28, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.45),
+    new THREE.MeshStandardMaterial({ color: 0x3b6ea5, metalness: 0.45, roughness: 0.3 })
+  );
+  dome.scale.set(1.3, 0.48, 1.0);
+  dome.position.y = 6.5;
+  ice.add(icePlaza, dome);
+  center.add(ice);
+  makeSign('ЛЕДОВЫЙ ДВОРЕЦ', 'Северный мкр-н • пр-т Советский, 20', -1017.3, -1675.0, '#0d3b66', '#4fc3f7');
+
+  // --- Район ТЕКСТИЛЬНЫЙ: ДК «Текстильщиков» / БПХО (ул. Кирова, 62: 1766.5, -1597.6) ---
+  const teks = new THREE.Group();
+  teks.position.set(1766.5, 0, -1597.6);
+  const teksPlaza = new THREE.Mesh(
+    new THREE.PlaneGeometry(75, 55),
+    new THREE.MeshStandardMaterial({ color: 0x8e887f, roughness: 0.92 })
+  );
+  teksPlaza.rotation.x = -Math.PI / 2;
+  teksPlaza.position.y = 0.08;
+  // Колоннада и вывеска
+  const colMat = new THREE.MeshStandardMaterial({ color: 0xf0ece1, roughness: 0.7 });
+  for (const cx of [-12, -6, 0, 6, 12]) {
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.52, 8, 10), colMat);
+    col.position.set(cx, 4, 14);
+    teks.add(col);
+  }
+  teks.add(teksPlaza);
+  center.add(teks);
+  makeSign('ДК «ТЕКСТИЛЬЩИКОВ»', 'Текстильный мкр-н • ул. Кирова, 62', 1766.5, -1575.0, '#4e342e', '#ffd54f');
+
   group.add(center);
 }
 
