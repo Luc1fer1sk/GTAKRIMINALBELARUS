@@ -470,7 +470,8 @@ namespace BaranovichiGTA
             var go = new GameObject("SignText_" + text);
             go.transform.SetParent(parent, false);
             go.transform.localPosition = localPos;
-            go.transform.localRotation = rot;
+            // TextMesh в Unity читается со стороны -Z, поэтому разворачиваем на 180° относительно переданного вектора фасада
+            go.transform.localRotation = rot * Quaternion.Euler(0f, 180f, 0f);
             var tm = go.AddComponent<TextMesh>();
             tm.text = text;
             tm.characterSize = charSize;
@@ -508,6 +509,7 @@ namespace BaranovichiGTA
         public string shopName = "Копеечка";
         public int priceBYN = 3;
         public float healHP = 25f;
+        public bool isRacketeered = false;
 
         private DanilController player;
         private PoliceSystem police;
@@ -521,8 +523,13 @@ namespace BaranovichiGTA
                 police = FindAnyObjectByType<PoliceSystem>();
             }
             if (player == null) return;
+            var rack = ShopRacketeeringSystem.EnsureExists();
+            if (rack.IsCutscenePlaying) { isNear = false; return; }
+
             isNear = Vector3.Distance(transform.position, player.transform.position) < 4.8f && !player.IsInCar;
-            if (isNear && Input.GetKeyDown(KeyCode.E))
+            if (!isNear) return;
+
+            if (Input.GetKeyDown(KeyCode.E))
             {
                 if (player.moneyBYN >= priceBYN)
                 {
@@ -535,14 +542,39 @@ namespace BaranovichiGTA
                     police?.ShowBanner($"{shopName}: нужно {priceBYN} BYN!", 2f);
                 }
             }
+            if (Input.GetKeyDown(KeyCode.K))
+            {
+                rack.TryRacketeerShop(this);
+            }
+            if (Input.GetKeyDown(KeyCode.H))
+            {
+                rack.TryCaptureDistrict(transform.position);
+            }
         }
 
         private void OnGUI()
         {
-            if (!isNear) return;
-            GUI.Box(new Rect(Screen.width * 0.5f - 180, Screen.height - 90, 360, 34), "");
-            GUI.Label(new Rect(Screen.width * 0.5f - 168, Screen.height - 83, 336, 24),
-                $"<b>{shopName}</b>: [E] Купить перекус ({priceBYN} BYN, +{Mathf.RoundToInt(healHP)} HP)");
+            if (!isNear || player == null) return;
+            var rack = ShopRacketeeringSystem.Instance;
+            if (rack != null && rack.IsCutscenePlaying) return;
+
+            float w = 520f, h = isRacketeered ? 36f : 58f;
+            GUI.Box(new Rect(Screen.width * 0.5f - w * 0.5f, Screen.height - h - 78f, w, h), "");
+            string rackTxt = isRacketeered
+                ? "<color=#8bc34a><b>ПОД КРЫШЕЙ (+45 BYN/35с)</b></color>"
+                : "<color=#ffeb3b><b>[K] Крышануть магазин</b></color>";
+            GUI.Label(new Rect(Screen.width * 0.5f - w * 0.5f + 12f, Screen.height - h - 72f, w - 24f, 22f),
+                $"<b>{shopName}</b>: [E] Перекус ({priceBYN} BYN)  |  {rackTxt}");
+
+            if (!isRacketeered && rack != null)
+            {
+                string dist = DanilController.GetDistrictName(transform.position);
+                int opg = rack.CountNearbyOpg(player.transform.position);
+                bool hasDist = rack.controlledDistricts.Contains(dist);
+                string distStatus = hasDist ? "<color=#8bc34a>Под контролем</color>" : "<color=#ff9800>Чужой [H — отжать]</color>";
+                GUI.Label(new Rect(Screen.width * 0.5f - w * 0.5f + 12f, Screen.height - h - 49f, w - 24f, 22f),
+                    $"Авторитет: {player.authority}/{ShopRacketeeringSystem.RequiredShopAuthority} | ОПГ рядом: {opg}/{ShopRacketeeringSystem.RequiredOpgCount} | Район «{dist}»: {distStatus}");
+            }
         }
     }
 }

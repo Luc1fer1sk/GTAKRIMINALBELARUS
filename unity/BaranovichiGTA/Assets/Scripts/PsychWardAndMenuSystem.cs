@@ -17,10 +17,13 @@ namespace BaranovichiGTA
         public bool escapeMissionActive = false;
 
         private float cutsceneTimer = 0f;
+        private int fxStage = 0;
         private Transform toiletRoom;
         private Transform escapeGate;
         private GameObject escapeBeacon;
         private Vector3 escapeGatePos;
+        private readonly System.Collections.Generic.List<GameObject> cutsceneFx = new System.Collections.Generic.List<GameObject>();
+        private Material poopMatCache;
 
         private DanilController player;
         private PoliceSystem police;
@@ -61,7 +64,7 @@ namespace BaranovichiGTA
             var tmGo = new GameObject("PsychWard_Sign");
             tmGo.transform.SetParent(pw, false);
             tmGo.transform.localPosition = new Vector3(0f, 8.6f, -7.2f);
-            tmGo.transform.localRotation = Quaternion.Euler(0, 180f, 0);
+            tmGo.transform.localRotation = Quaternion.identity;
             var tm = tmGo.AddComponent<TextMesh>();
             tm.text = "ПСИХБОЛЬНИЦА №1";
             tm.characterSize = 0.085f;
@@ -93,11 +96,25 @@ namespace BaranovichiGTA
             Box("Toilet_WallR", toiletRoom, new Vector3(2.6f, 1.8f, 0f), new Vector3(0.2f, 3.6f, 5.5f), tileMat);
             Box("Toilet_Ceiling", toiletRoom, new Vector3(0f, 3.6f, 0f), new Vector3(5.5f, 0.2f, 5.5f), tileMat);
 
-            // Унитаз с открытой крышкой и какашками внутри
-            Box("Toilet_Base", toiletRoom, new Vector3(0f, 0.22f, 1.6f), new Vector3(0.50f, 0.44f, 0.58f), porcelain);
-            Box("Toilet_Tank", toiletRoom, new Vector3(0f, 0.75f, 2.05f), new Vector3(0.52f, 0.65f, 0.24f), porcelain);
-            Box("Toilet_Rim", toiletRoom, new Vector3(0f, 0.47f, 1.55f), new Vector3(0.54f, 0.08f, 0.62f), porcelain);
-            Box("Toilet_LidOpen", toiletRoom, new Vector3(0f, 0.82f, 1.86f), new Vector3(0.48f, 0.54f, 0.05f), porcelain);
+            // Яркий свет внутри комнаты туалета, чтобы всё было чётко видно
+            var lightGo = new GameObject("Toilet_Lamp");
+            lightGo.transform.SetParent(toiletRoom, false);
+            lightGo.transform.localPosition = new Vector3(0f, 3.0f, 0f);
+            var tl = lightGo.AddComponent<Light>();
+            tl.type = LightType.Point;
+            tl.range = 10f;
+            tl.intensity = 7.5f;
+            tl.color = new Color(1.0f, 0.96f, 0.88f);
+
+            var sinkMat = porcelain;
+            Box("Toilet_Sink", toiletRoom, new Vector3(-2.1f, 0.85f, 1.5f), new Vector3(0.55f, 0.25f, 0.70f), sinkMat);
+
+            poopMatCache = poopMat;
+            // Унитаз у задней стены (центр чаши: x=0, y=0.48, z=1.65)
+            Box("Toilet_Base", toiletRoom, new Vector3(0f, 0.22f, 1.65f), new Vector3(0.50f, 0.44f, 0.58f), porcelain);
+            Box("Toilet_Tank", toiletRoom, new Vector3(0f, 0.75f, 2.15f), new Vector3(0.52f, 0.65f, 0.24f), porcelain);
+            Box("Toilet_Rim", toiletRoom, new Vector3(0f, 0.47f, 1.65f), new Vector3(0.56f, 0.08f, 0.64f), porcelain);
+            Box("Toilet_LidOpen", toiletRoom, new Vector3(0f, 0.82f, 1.98f), new Vector3(0.48f, 0.54f, 0.05f), porcelain);
             // Какашки внутри унитаза
             for (int i = 0; i < 4; i++)
             {
@@ -105,23 +122,47 @@ namespace BaranovichiGTA
                 Destroy(p.GetComponent<Collider>());
                 p.name = $"Toilet_Poop_{i}";
                 p.transform.SetParent(toiletRoom, false);
-                p.transform.localPosition = new Vector3((i - 1.5f) * 0.07f, 0.44f, 1.52f + (i % 2) * 0.05f);
+                p.transform.localPosition = new Vector3((i - 1.5f) * 0.07f, 0.44f, 1.62f + (i % 2) * 0.05f);
                 p.transform.localScale = new Vector3(0.11f, 0.08f, 0.14f);
                 p.GetComponent<Renderer>().sharedMaterial = poopMat;
             }
         }
 
+        private void CleanupCutsceneFX()
+        {
+            for (int i = 0; i < cutsceneFx.Count; i++)
+            {
+                if (cutsceneFx[i] != null) Destroy(cutsceneFx[i]);
+            }
+            cutsceneFx.Clear();
+        }
+
+        private void SpawnFloorPoop(Vector3 localPos, Vector3 scale)
+        {
+            var p = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            Destroy(p.GetComponent<Collider>());
+            p.transform.SetParent(toiletRoom, false);
+            p.transform.localPosition = localPos;
+            p.transform.localScale = scale;
+            p.GetComponent<Renderer>().sharedMaterial = poopMatCache;
+            cutsceneFx.Add(p);
+        }
+
         public void StartIntroCutscene()
         {
+            CleanupCutsceneFX();
             mainMenuOpen = false;
             pauseOpen = false;
             settingsOpen = false;
+            Time.timeScale = 1f;
             cutsceneActive = true;
             cutsceneTimer = 0f;
+            fxStage = 0;
             if (player != null)
             {
+                if (player.IsInCar) player.SendMessage("ToggleCar", SendMessageOptions.DontRequireReceiver);
                 player.SetCutsceneLock(true);
-                player.transform.position = toiletRoom.position + new Vector3(0f, 0.05f, -0.6f);
+                player.transform.position = toiletRoom.position + new Vector3(0f, 0.05f, -1.2f);
                 player.transform.rotation = Quaternion.identity;
             }
             Cursor.lockState = CursorLockMode.Locked;
@@ -130,6 +171,7 @@ namespace BaranovichiGTA
 
         private void FinishCutsceneAndStartEscape()
         {
+            CleanupCutsceneFX();
             cutsceneActive = false;
             escapeMissionActive = true;
             if (player != null)
@@ -204,43 +246,77 @@ namespace BaranovichiGTA
                 Transform cam = Camera.main != null ? Camera.main.transform : null;
                 if (player != null && toiletRoom != null)
                 {
-                    if (cutsceneTimer < 2.4f)
+                    if (cutsceneTimer < 2.2f)
                     {
-                        float t = cutsceneTimer / 2.4f;
-                        player.transform.position = toiletRoom.position + Vector3.Lerp(new Vector3(0f, 0.05f, -1.2f), new Vector3(0f, 0.05f, 0.6f), t);
+                        // Фаза 1: крадётся к туалету
+                        float t = cutsceneTimer / 2.2f;
+                        player.transform.position = toiletRoom.position + Vector3.Lerp(new Vector3(0f, 0.05f, -1.2f), new Vector3(0f, 0.05f, 0.35f), t);
                         player.transform.rotation = Quaternion.identity;
                         if (cam != null)
                         {
-                            cam.position = toiletRoom.position + new Vector3(1.6f, 1.55f, -1.2f);
-                            cam.LookAt(player.transform.position + Vector3.up * 1.1f);
+                            cam.position = toiletRoom.position + Vector3.Lerp(new Vector3(-1.55f, 1.45f, 0.8f), new Vector3(-1.45f, 1.35f, -0.4f), t);
+                            cam.LookAt(player.transform.position + Vector3.up * 1.0f);
                         }
                     }
-                    else if (cutsceneTimer < 4.2f)
+                    else if (cutsceneTimer < 4.3f)
                     {
-                        // Поскальзывается!
-                        float t = (cutsceneTimer - 2.4f) / 1.8f;
-                        player.transform.position = toiletRoom.position + Vector3.Lerp(new Vector3(0f, 0.05f, 0.6f), new Vector3(0f, 0.25f, 1.1f), t);
-                        player.transform.rotation = Quaternion.Euler(t * 55f, 0f, Mathf.Sin(t * 14f) * 18f);
-                        if (cam != null)
+                        // Фаза 2: скрутило живот — жёстко обсирается прямо на кафель!
+                        float t = (cutsceneTimer - 2.2f) / 2.1f;
+                        player.transform.position = toiletRoom.position + new Vector3(Mathf.Sin(t * 28f) * 0.04f, 0.05f, 0.42f);
+                        player.transform.rotation = Quaternion.Euler(26f, 0f, Mathf.Sin(t * 20f) * 5f);
+                        if (fxStage == 0 && cutsceneTimer > 2.4f)
                         {
-                            cam.position = toiletRoom.position + new Vector3(-1.4f, 1.4f, 0.2f);
-                            cam.LookAt(toiletRoom.position + new Vector3(0f, 0.55f, 1.5f));
+                            fxStage = 1;
+                            BaranovichiAudioSystem.Instance?.PlayPunch();
+                            SpawnFloorPoop(new Vector3(-0.08f, 0.06f, 0.16f), new Vector3(0.28f, 0.08f, 0.28f));
+                            SpawnFloorPoop(new Vector3(0.10f, 0.07f, 0.22f), new Vector3(0.24f, 0.09f, 0.22f));
                         }
-                    }
-                    else if (cutsceneTimer < 7.8f)
-                    {
-                        if (cutsceneTimer - Time.deltaTime < 4.2f)
+                        if (fxStage == 1 && cutsceneTimer > 3.2f)
                         {
+                            fxStage = 2;
                             BaranovichiAudioSystem.Instance?.PlaySplash();
+                            SpawnFloorPoop(new Vector3(0.02f, 0.05f, 0.30f), new Vector3(0.45f, 0.06f, 0.42f));
                         }
-                        // Падает головой прямо в унитаз с какашками!
-                        player.transform.position = toiletRoom.position + new Vector3(0f, 0.92f, 1.08f);
-                        player.transform.rotation = Quaternion.Euler(128f, 0f, 0f);
                         if (cam != null)
                         {
-                            float z = Mathf.Lerp(1.6f, 0.85f, (cutsceneTimer - 4.2f) / 3.6f);
-                            cam.position = toiletRoom.position + new Vector3(z, 0.95f, 0.8f);
-                            cam.LookAt(toiletRoom.position + new Vector3(0f, 0.48f, 1.55f));
+                            cam.position = toiletRoom.position + Vector3.Lerp(new Vector3(1.65f, 1.25f, -0.6f), new Vector3(1.55f, 0.95f, 0.3f), t);
+                            cam.LookAt(toiletRoom.position + new Vector3(0f, 0.65f, 0.45f));
+                        }
+                    }
+                    else if (cutsceneTimer < 6.0f)
+                    {
+                        // Фаза 3: поскальзывается на полу и летит вперёд к унитазу!
+                        float t = (cutsceneTimer - 4.3f) / 1.7f;
+                        float arcY = Mathf.Sin(t * Mathf.PI) * 0.45f;
+                        Vector3 startPos = new Vector3(0f, 0.05f, 0.42f);
+                        Vector3 endPos = new Vector3(0f, 1.74f, 0.665f);
+                        player.transform.position = toiletRoom.position + Vector3.Lerp(startPos, endPos, t) + Vector3.up * arcY;
+                        player.transform.rotation = Quaternion.Euler(Mathf.Lerp(26f, 142f, t), 0f, Mathf.Sin(t * 10f) * 10f);
+                        if (cam != null)
+                        {
+                            cam.position = toiletRoom.position + new Vector3(-1.55f, 1.25f, 0.85f);
+                            cam.LookAt(toiletRoom.position + new Vector3(0f, 0.75f, 1.4f));
+                        }
+                    }
+                    else if (cutsceneTimer < 9.3f)
+                    {
+                        // Фаза 4: голова точно в чаше унитаза (0, 0.48, 1.65), ноги торчат вверх, брызги!
+                        if (fxStage < 3)
+                        {
+                            fxStage = 3;
+                            BaranovichiAudioSystem.Instance?.PlaySplash();
+                            for (int s = 0; s < 5; s++)
+                            {
+                                SpawnFloorPoop(new Vector3((s - 2) * 0.14f, 0.58f + (s % 2) * 0.1f, 1.48f + (s % 2) * 0.12f), new Vector3(0.09f, 0.09f, 0.09f));
+                            }
+                        }
+                        player.transform.position = toiletRoom.position + new Vector3(0f, 1.74f, 0.665f);
+                        player.transform.rotation = Quaternion.Euler(142f, 0f, 0f);
+                        if (cam != null)
+                        {
+                            float t = (cutsceneTimer - 6.0f) / 3.3f;
+                            cam.position = toiletRoom.position + Vector3.Lerp(new Vector3(1.45f, 1.15f, 0.9f), new Vector3(1.10f, 0.90f, 1.25f), t);
+                            cam.LookAt(toiletRoom.position + new Vector3(0f, 0.55f, 1.55f));
                         }
                     }
                     else
@@ -291,12 +367,14 @@ namespace BaranovichiGTA
             }
             if (cutsceneActive)
             {
-                string sub = cutsceneTimer < 2.4f
-                    ? "Барановичи. Психбольница №1. Данил Мельник решает бежать..."
-                    : cutsceneTimer < 4.2f
-                    ? "ОСТОРОЖНО! Скользкий кафель... Данил поскальзывается!"
-                    : "БУЛЬК!! Данил падает головой прямо в унитаз с какашками!!";
-                GUI.Box(new Rect(Screen.width * 0.5f - 310, Screen.height - 95, 620, 56), "");
+                string sub = cutsceneTimer < 2.2f
+                    ? "Барановичи. Психбольница №1. Данил Мельник пробирается через туалет..."
+                    : cutsceneTimer < 4.3f
+                    ? "ЖИВОТ СКРУТИЛО!! Данил жёстко обсирается прямо на кафель!!"
+                    : cutsceneTimer < 6.0f
+                    ? "ОЙ-ОЙ!! Поскользнулся на собственном сюрпризе и летит вперёд!"
+                    : "БУЛЬК!! Данил влетает головой прямо в унитаз с какашками!!";
+                GUI.Box(new Rect(Screen.width * 0.5f - 330, Screen.height - 95, 660, 56), "");
                 GUI.Label(new Rect(Screen.width * 0.5f - 295, Screen.height - 86, 590, 40),
                     $"<color=#ffeb3b><b>{sub}</b></color>\n<size=11>(Нажми Space или Enter, чтобы пропустить)</size>");
             }

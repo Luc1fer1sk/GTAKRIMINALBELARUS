@@ -38,6 +38,7 @@ namespace BaranovichiGTA
             public Vector3 b;
             public float width;
             public int code;
+            public bool isBridge;
         }
 
         public class RoadNode
@@ -94,29 +95,53 @@ namespace BaranovichiGTA
 
         private static void TuneRuntimeLighting()
         {
-            RenderSettings.ambientSkyColor = new Color(0.42f, 0.52f, 0.65f);
-            RenderSettings.ambientEquatorColor = new Color(0.46f, 0.45f, 0.42f);
-            RenderSettings.ambientGroundColor = new Color(0.18f, 0.19f, 0.16f);
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.45f, 0.56f, 0.72f);
+            RenderSettings.ambientEquatorColor = new Color(0.48f, 0.47f, 0.44f);
+            RenderSettings.ambientGroundColor = new Color(0.18f, 0.20f, 0.17f);
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogDensity = 0.0012f;
+
             var sun = FindAnyObjectByType<Light>();
             if (sun != null && sun.type == LightType.Directional)
             {
-                sun.color = new Color(1.0f, 0.92f, 0.82f);
-                sun.intensity = 1.05f;
+                sun.color = new Color(1.0f, 0.94f, 0.85f);
+                sun.intensity = 1.15f;
+                sun.shadows = LightShadows.Soft;
+                sun.shadowStrength = 0.78f;
+                sun.shadowBias = 0.04f;
                 sun.transform.rotation = Quaternion.Euler(38f, -35f, 0f);
             }
             var vol = FindAnyObjectByType<Volume>();
             if (vol != null && vol.sharedProfile != null)
             {
-                if (vol.sharedProfile.TryGet<ColorAdjustments>(out var col))
-                {
-                    col.postExposure.value = -0.30f;
-                    col.contrast.value = 16f;
-                    col.saturation.value = 4f;
-                }
-                if (vol.sharedProfile.TryGet<Bloom>(out var bloom))
-                {
-                    bloom.intensity.value = 0.14f;
-                }
+                var prof = vol.sharedProfile;
+                if (!prof.TryGet<Tonemapping>(out var tone)) tone = prof.Add<Tonemapping>(true);
+                tone.mode.overrideState = true;
+                tone.mode.value = TonemappingMode.ACES;
+
+                if (!prof.TryGet<ColorAdjustments>(out var col)) col = prof.Add<ColorAdjustments>(true);
+                col.postExposure.overrideState = true;
+                col.postExposure.value = -0.15f;
+                col.contrast.overrideState = true;
+                col.contrast.value = 18f;
+                col.saturation.overrideState = true;
+                col.saturation.value = 8f;
+
+                if (!prof.TryGet<Bloom>(out var bloom)) bloom = prof.Add<Bloom>(true);
+                bloom.threshold.overrideState = true;
+                bloom.threshold.value = 0.95f;
+                bloom.intensity.overrideState = true;
+                bloom.intensity.value = 0.26f;
+                bloom.scatter.overrideState = true;
+                bloom.scatter.value = 0.65f;
+
+                if (!prof.TryGet<Vignette>(out var vig)) vig = prof.Add<Vignette>(true);
+                vig.intensity.overrideState = true;
+                vig.intensity.value = 0.18f;
+                vig.smoothness.overrideState = true;
+                vig.smoothness.value = 0.45f;
             }
         }
 
@@ -609,6 +634,8 @@ namespace BaranovichiGTA
             var bVerts = new List<Vector3>();
             var bTris = new List<int>();
 
+            var bridgeList = new List<(int code, float width, List<Vector2> pts)>();
+
             foreach (var r in roads)
             {
                 int code = (int)r[0];
@@ -631,7 +658,7 @@ namespace BaranovichiGTA
 
                         if (code <= 3 && Vector3.Distance(a, b) > 5f)
                         {
-                            RoadSegments.Add(new RoadSegment { a = a, b = b, width = width, code = code });
+                            RoadSegments.Add(new RoadSegment { a = a, b = b, width = width, code = code, isBridge = false });
                             var na = GetNode(a);
                             var nb = GetNode(b);
                             na.edges.Add((nb, width, code));
@@ -655,65 +682,168 @@ namespace BaranovichiGTA
                 }
                 else
                 {
-                    // Мост с подразделением сегментов, плавными подъёмами, двусторонними перилами и опорами
-                    var raw = new List<Vector2>();
+                    var raw = new List<Vector2>(n);
                     for (int i = 0; i < n; i++) raw.Add(new Vector2(r[4 + 2 * i], -r[4 + 2 * i + 1]));
-                    var dense = new List<Vector2>();
-                    for (int i = 0; i < raw.Count - 1; i++)
+                    bridgeList.Add((code, width, raw));
+                }
+            }
+
+            // Сшиваем смежные фрагменты мостов (например, Полесский путепровод) в единую плавную эстакаду
+            var usedBridge = new bool[bridgeList.Count];
+            var mergedBridges = new List<(int code, float width, List<Vector2> pts)>();
+            for (int i = 0; i < bridgeList.Count; i++)
+            {
+                if (usedBridge[i]) continue;
+                usedBridge[i] = true;
+                var chain = new List<Vector2>(bridgeList[i].pts);
+                int code = bridgeList[i].code;
+                float width = bridgeList[i].width;
+
+                bool extended = true;
+                while (extended)
+                {
+                    extended = false;
+                    for (int j = 0; j < bridgeList.Count; j++)
                     {
-                        float segD = Vector2.Distance(raw[i], raw[i + 1]);
-                        int sub = Mathf.Max(1, Mathf.CeilToInt(segD / 8f));
-                        for (int s = 0; s < sub; s++) dense.Add(Vector2.Lerp(raw[i], raw[i + 1], (float)s / sub));
-                    }
-                    dense.Add(raw[raw.Count - 1]);
-
-                    var pts3 = new List<Vector3>();
-                    float totalLen = 0f;
-                    for (int i = 0; i < dense.Count - 1; i++) totalLen += Vector2.Distance(dense[i], dense[i + 1]);
-                    float maxH = totalLen > 35f ? 5.2f : 2.6f;
-
-                    float acc = 0f;
-                    for (int i = 0; i < dense.Count; i++)
-                    {
-                        if (i > 0) acc += Vector2.Distance(dense[i - 1], dense[i]);
-                        float u = totalLen > 0.01f ? Mathf.Clamp01(acc / totalLen) : 0.5f;
-                        float ramp = Mathf.Min(0.28f, 18f / Mathf.Max(1f, totalLen));
-                        float baseH = SampleTerrainHeight(dense[i].x, dense[i].y);
-                        float y = baseH + maxH;
-                        if (u < ramp) y = baseH + 0.14f + (maxH - 0.14f) * Mathf.Sin((u / ramp) * Mathf.PI * 0.5f);
-                        else if (u > 1f - ramp) y = baseH + 0.14f + (maxH - 0.14f) * Mathf.Sin(((1f - u) / ramp) * Mathf.PI * 0.5f);
-                        pts3.Add(new Vector3(dense[i].x, y, dense[i].y));
-                    }
-
-                    for (int i = 0; i < pts3.Count - 1; i++)
-                    {
-                        Vector3 a = pts3[i], b = pts3[i + 1];
-                        AddRoadQuad(verts, uvs, tris, a, b, hw);
-                        Vector3 dir = (b - a).normalized;
-                        Vector3 right = new Vector3(dir.z, 0, -dir.x) * hw;
-                        // Двусторонние бортики моста
-                        AddWallQuad(bVerts, bTris, a - right, b - right, 1.0f);
-                        AddWallQuad(bVerts, bTris, b - right, a - right, 1.0f);
-                        AddWallQuad(bVerts, bTris, a + right, b + right, 1.0f);
-                        AddWallQuad(bVerts, bTris, b + right, a + right, 1.0f);
-
-                        if (code <= 3 && Vector3.Distance(a, b) > 3f)
+                        if (usedBridge[j]) continue;
+                        var cand = bridgeList[j].pts;
+                        if (Vector2.Distance(chain[chain.Count - 1], cand[0]) < 12f)
                         {
-                            RoadSegments.Add(new RoadSegment { a = a, b = b, width = width, code = code });
-                            var na = GetNode(a);
-                            var nb = GetNode(b);
-                            na.pos = a; nb.pos = b;
-                            na.edges.Add((nb, width, code));
-                            nb.edges.Add((na, width, code));
+                            for (int k = 1; k < cand.Count; k++) chain.Add(cand[k]);
+                            usedBridge[j] = true; extended = true; break;
                         }
+                        if (Vector2.Distance(chain[chain.Count - 1], cand[cand.Count - 1]) < 12f)
+                        {
+                            for (int k = cand.Count - 2; k >= 0; k--) chain.Add(cand[k]);
+                            usedBridge[j] = true; extended = true; break;
+                        }
+                        if (Vector2.Distance(chain[0], cand[cand.Count - 1]) < 12f)
+                        {
+                            for (int k = cand.Count - 2; k >= 0; k--) chain.Insert(0, cand[k]);
+                            usedBridge[j] = true; extended = true; break;
+                        }
+                        if (Vector2.Distance(chain[0], cand[0]) < 12f)
+                        {
+                            for (int k = 1; k < cand.Count; k++) chain.Insert(0, cand[k]);
+                            usedBridge[j] = true; extended = true; break;
+                        }
+                    }
+                }
+                mergedBridges.Add((code, width, chain));
+            }
 
-                        if (i % 2 == 0 && a.y > 1.4f)
+            foreach (var br in mergedBridges)
+            {
+                int code = br.code;
+                float width = br.width;
+                float hw = width * 0.5f;
+                var raw = br.pts;
+                var dense = new List<Vector2>();
+                for (int i = 0; i < raw.Count - 1; i++)
+                {
+                    float segD = Vector2.Distance(raw[i], raw[i + 1]);
+                    if (segD < 0.25f) continue;
+                    int sub = Mathf.Max(1, Mathf.CeilToInt(segD / 7f));
+                    for (int s = 0; s < sub; s++) dense.Add(Vector2.Lerp(raw[i], raw[i + 1], (float)s / sub));
+                }
+                dense.Add(raw[raw.Count - 1]);
+                if (dense.Count < 2) continue;
+
+                var pts3 = new List<Vector3>(dense.Count);
+                float totalLen = 0f;
+                for (int i = 0; i < dense.Count - 1; i++) totalLen += Vector2.Distance(dense[i], dense[i + 1]);
+                float maxH = totalLen > 45f ? 5.6f : totalLen > 24f ? 4.2f : 2.6f;
+
+                float acc = 0f;
+                for (int i = 0; i < dense.Count; i++)
+                {
+                    if (i > 0) acc += Vector2.Distance(dense[i - 1], dense[i]);
+                    float u = totalLen > 0.01f ? Mathf.Clamp01(acc / totalLen) : 0.5f;
+                    float ramp = Mathf.Min(0.28f, 22f / Mathf.Max(1f, totalLen));
+                    float baseH = SampleTerrainHeight(dense[i].x, dense[i].y);
+                    float y = baseH + maxH;
+                    if (u < ramp) y = baseH + 0.22f + (maxH - 0.22f) * Mathf.Sin((u / ramp) * Mathf.PI * 0.5f);
+                    else if (u > 1f - ramp) y = baseH + 0.22f + (maxH - 0.22f) * Mathf.Sin(((1f - u) / ramp) * Mathf.PI * 0.5f);
+                    pts3.Add(new Vector3(dense[i].x, y, dense[i].y));
+                }
+
+                // Сглаженные боковые нормали (miter) на каждом узле, чтобы на изгибах моста не было дыр и ступенек
+                var rights = new Vector3[pts3.Count];
+                for (int i = 0; i < pts3.Count; i++)
+                {
+                    Vector3 d1 = i > 0 ? (pts3[i] - pts3[i - 1]) : (pts3[i + 1] - pts3[i]);
+                    Vector3 d2 = i < pts3.Count - 1 ? (pts3[i + 1] - pts3[i]) : d1;
+                    d1.y = 0f; d2.y = 0f;
+                    Vector3 avgDir = (d1.normalized + d2.normalized).normalized;
+                    if (avgDir.sqrMagnitude < 0.01f) avgDir = d1.normalized;
+                    rights[i] = new Vector3(avgDir.z, 0f, -avgDir.x);
+                }
+
+                for (int i = 0; i < pts3.Count - 1; i++)
+                {
+                    Vector3 a = pts3[i], b = pts3[i + 1];
+                    Vector3 ra = rights[i] * hw, rb = rights[i + 1] * hw;
+
+                    int vb = verts.Count;
+                    verts.Add(a - ra); verts.Add(a + ra);
+                    verts.Add(b + rb); verts.Add(b - rb);
+                    uvs.Add(new Vector2(a.x * 0.14f, a.z * 0.14f));
+                    uvs.Add(new Vector2((a.x + ra.x) * 0.14f, (a.z + ra.z) * 0.14f));
+                    uvs.Add(new Vector2((b.x + rb.x) * 0.14f, (b.z + rb.z) * 0.14f));
+                    uvs.Add(new Vector2(b.x * 0.14f, b.z * 0.14f));
+                    tris.Add(vb); tris.Add(vb + 2); tris.Add(vb + 1);
+                    tris.Add(vb); tris.Add(vb + 3); tris.Add(vb + 2);
+
+                    if (code <= 2 && width >= 6.5f)
+                    {
+                        Vector3 ma = rights[i] * 0.11f, mb = rights[i + 1] * 0.11f;
+                        int mbv = markVerts.Count;
+                        markVerts.Add(a - ma + Vector3.up * 0.045f); markVerts.Add(a + ma + Vector3.up * 0.045f);
+                        markVerts.Add(b + mb + Vector3.up * 0.045f); markVerts.Add(b - mb + Vector3.up * 0.045f);
+                        markTris.Add(mbv); markTris.Add(mbv + 2); markTris.Add(mbv + 1);
+                        markTris.Add(mbv); markTris.Add(mbv + 3); markTris.Add(mbv + 2);
+                    }
+
+                    // Двусторонние гладкие бортики и перила моста
+                    AddWallQuad(bVerts, bTris, a - ra, b - rb, 1.0f);
+                    AddWallQuad(bVerts, bTris, b - rb, a - ra, 1.0f);
+                    AddWallQuad(bVerts, bTris, a + ra, b + rb, 1.0f);
+                    AddWallQuad(bVerts, bTris, b + rb, a + ra, 1.0f);
+
+                    if (code <= 3 && Vector3.Distance(a, b) > 2.5f)
+                    {
+                        RoadSegments.Add(new RoadSegment { a = a, b = b, width = width, code = code, isBridge = true });
+                        var na = GetNode(a);
+                        var nb = GetNode(b);
+                        na.pos = a; nb.pos = b;
+                        na.edges.Add((nb, width, code));
+                        nb.edges.Add((na, width, code));
+                    }
+
+                    float groundH = SampleTerrainHeight(a.x, a.z);
+                    if (i % 3 == 0 && (a.y - groundH) > 1.8f)
+                    {
+                        float pH = a.y - groundH;
+                        if (width >= 9f)
+                        {
+                            for (int s = -1; s <= 1; s += 2)
+                            {
+                                Vector3 pPos = a + rights[i] * (s * (hw - 1.1f));
+                                var pillar = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                                pillar.name = "BridgePillar";
+                                pillar.transform.SetParent(parent, false);
+                                pillar.transform.position = new Vector3(pPos.x, groundH + pH * 0.5f - 0.1f, pPos.z);
+                                pillar.transform.localScale = new Vector3(1.2f, pH + 0.4f, 1.2f);
+                                pillar.GetComponent<Renderer>().sharedMaterial = bridgeConcreteMaterial != null ? bridgeConcreteMaterial : buildingMaterial;
+                            }
+                        }
+                        else
                         {
                             var pillar = GameObject.CreatePrimitive(PrimitiveType.Cube);
                             pillar.name = "BridgePillar";
                             pillar.transform.SetParent(parent, false);
-                            pillar.transform.position = new Vector3(a.x, a.y * 0.5f - 0.3f, a.z);
-                            pillar.transform.localScale = new Vector3(1.4f, a.y + 0.6f, 1.4f);
+                            pillar.transform.position = new Vector3(a.x, groundH + pH * 0.5f - 0.1f, a.z);
+                            pillar.transform.localScale = new Vector3(1.4f, pH + 0.4f, 1.4f);
                             pillar.GetComponent<Renderer>().sharedMaterial = bridgeConcreteMaterial != null ? bridgeConcreteMaterial : buildingMaterial;
                         }
                     }
@@ -843,62 +973,217 @@ namespace BaranovichiGTA
         {
             BaranovichiDistrictsBuilder.BuildAll(transform, pavingMaterial, brickMaterial, buildingMaterial, waterMaterial);
             BuildStreetTreesAndLamps();
+            Build3DGrassTufts();
+        }
+
+        public static bool IsPointOnAnyRoad(Vector3 pos, float margin = 1.35f)
+        {
+            for (int i = 0; i < RoadSegments.Count; i++)
+            {
+                var s = RoadSegments[i];
+                if (s.isBridge) continue;
+                Vector3 ab = s.b - s.a;
+                ab.y = 0f;
+                float l2 = ab.sqrMagnitude;
+                if (l2 < 1f) continue;
+                float t = Mathf.Clamp01(Vector3.Dot(new Vector3(pos.x - s.a.x, 0f, pos.z - s.a.z), ab) / l2);
+                Vector3 closest = s.a + ab * t;
+                float dx = pos.x - closest.x, dz = pos.z - closest.z;
+                float minD = s.width * 0.5f + margin;
+                if (dx * dx + dz * dz < minD * minD) return true;
+            }
+            return false;
         }
 
         private void BuildStreetTreesAndLamps()
         {
             var props = new GameObject("StreetTreesAndLamps").transform;
             props.SetParent(transform, false);
-            var trunkMat = new Material(Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard")) { color = new Color(0.32f, 0.22f, 0.14f) };
-            var leafMat = new Material(Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard")) { color = new Color(0.18f, 0.42f, 0.16f) };
-            var poleMat = new Material(Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard")) { color = new Color(0.24f, 0.27f, 0.30f) };
-            var bulbMat = new Material(Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard")) { color = new Color(1.0f, 0.92f, 0.68f) };
+            var sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            var trunkMat = new Material(sh) { color = new Color(0.30f, 0.20f, 0.13f) }; trunkMat.SetFloat("_Smoothness", 0.08f);
+            var leafMats = new[]
+            {
+                new Material(sh) { color = new Color(0.16f, 0.40f, 0.15f) },
+                new Material(sh) { color = new Color(0.22f, 0.46f, 0.17f) },
+                new Material(sh) { color = new Color(0.28f, 0.44f, 0.14f) }
+            };
+            foreach (var lm in leafMats) lm.SetFloat("_Smoothness", 0.12f);
+
+            var poleMat = new Material(sh) { color = new Color(0.20f, 0.23f, 0.27f) }; poleMat.SetFloat("_Metallic", 0.6f);
+            var bulbMat = new Material(sh) { color = new Color(1.0f, 0.94f, 0.72f) };
+            bulbMat.EnableKeyword("_EMISSION");
+            bulbMat.SetColor("_EmissionColor", new Color(1.0f, 0.90f, 0.60f) * 1.4f);
+            var benchWoodMat = new Material(sh) { color = new Color(0.48f, 0.30f, 0.16f) };
+            var binMat = new Material(sh) { color = new Color(0.18f, 0.36f, 0.24f) };
 
             int count = 0;
             for (int i = 0; i < RoadSegments.Count && count < 1200; i += 3)
             {
                 var s = RoadSegments[i];
-                if (s.code > 2) continue;
+                if (s.code > 2 || s.isBridge) continue;
                 Vector3 mid = (s.a + s.b) * 0.5f;
                 if (Mathf.Abs(mid.x - spawnPosition.x) > 2200f || Mathf.Abs(mid.z - spawnPosition.z) > 2200f) continue;
                 Vector3 dir = (s.b - s.a).normalized;
                 Vector3 right = new Vector3(dir.z, 0f, -dir.x);
-                float off = s.width * 0.5f + 2.1f;
+                float off = s.width * 0.5f + 2.6f;
 
-                // Дерево с твёрдым коллайдером ствола
+                // Дерево только вне проезжей части (строгая проверка IsPointOnAnyRoad)
                 Vector3 tPos = mid + right * off;
-                tPos.y = SampleTerrainHeight(tPos.x, tPos.z);
-                var trunk = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                trunk.name = "TreeTrunk";
-                trunk.transform.SetParent(props, false);
-                trunk.transform.position = tPos + Vector3.up * 1.4f;
-                trunk.transform.localScale = new Vector3(0.32f, 1.4f, 0.32f);
-                trunk.GetComponent<Renderer>().sharedMaterial = trunkMat;
+                if (!IsPointOnAnyRoad(tPos, 1.4f))
+                {
+                    tPos.y = SampleTerrainHeight(tPos.x, tPos.z);
+                    var trunk = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                    trunk.name = "TreeTrunk";
+                    trunk.transform.SetParent(props, false);
+                    trunk.transform.position = tPos + Vector3.up * 1.45f;
+                    trunk.transform.localScale = new Vector3(0.34f, 1.45f, 0.34f);
+                    trunk.GetComponent<Renderer>().sharedMaterial = trunkMat;
 
-                var crown = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                Destroy(crown.GetComponent<Collider>());
-                crown.transform.SetParent(props, false);
-                crown.transform.position = tPos + Vector3.up * 3.8f;
-                crown.transform.localScale = new Vector3(3.0f, 3.2f, 3.0f);
-                crown.GetComponent<Renderer>().sharedMaterial = leafMat;
+                    Material lMat = leafMats[count % leafMats.Length];
+                    var c1 = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    Destroy(c1.GetComponent<Collider>());
+                    c1.transform.SetParent(props, false);
+                    c1.transform.position = tPos + Vector3.up * 3.65f;
+                    c1.transform.localScale = new Vector3(2.9f, 2.6f, 2.9f);
+                    c1.GetComponent<Renderer>().sharedMaterial = lMat;
 
-                // Уличный фонарь с твёрдым коллайдером опоры
-                Vector3 lPos = mid - right * (s.width * 0.5f + 1.2f);
-                lPos.y = SampleTerrainHeight(lPos.x, lPos.z);
-                var pole = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                pole.name = "LampPole";
-                pole.transform.SetParent(props, false);
-                pole.transform.position = lPos + Vector3.up * 3.2f;
-                pole.transform.localScale = new Vector3(0.14f, 3.2f, 0.14f);
-                pole.GetComponent<Renderer>().sharedMaterial = poleMat;
+                    var c2 = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    Destroy(c2.GetComponent<Collider>());
+                    c2.transform.SetParent(props, false);
+                    c2.transform.position = tPos + Vector3.up * 4.5f + right * 0.55f;
+                    c2.transform.localScale = new Vector3(2.1f, 2.0f, 2.1f);
+                    c2.GetComponent<Renderer>().sharedMaterial = lMat;
 
-                var bulb = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                Destroy(bulb.GetComponent<Collider>());
-                bulb.transform.SetParent(props, false);
-                bulb.transform.position = lPos + Vector3.up * 6.4f + right * 0.45f;
-                bulb.transform.localScale = new Vector3(0.75f, 0.16f, 0.32f);
-                bulb.GetComponent<Renderer>().sharedMaterial = bulbMat;
+                    var c3 = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    Destroy(c3.GetComponent<Collider>());
+                    c3.transform.SetParent(props, false);
+                    c3.transform.position = tPos + Vector3.up * 3.9f - right * 0.6f + dir * 0.4f;
+                    c3.transform.localScale = new Vector3(2.0f, 1.85f, 2.0f);
+                    c3.GetComponent<Renderer>().sharedMaterial = lMat;
+                }
+
+                // Уличный фонарь строго на обочине/тротуаре
+                Vector3 lPos = mid - right * (s.width * 0.5f + 1.35f);
+                if (!IsPointOnAnyRoad(lPos, 0.85f))
+                {
+                    lPos.y = SampleTerrainHeight(lPos.x, lPos.z);
+                    var pole = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                    pole.name = "LampPole";
+                    pole.transform.SetParent(props, false);
+                    pole.transform.position = lPos + Vector3.up * 3.2f;
+                    pole.transform.localScale = new Vector3(0.14f, 3.2f, 0.14f);
+                    pole.GetComponent<Renderer>().sharedMaterial = poleMat;
+
+                    var arm = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    Destroy(arm.GetComponent<Collider>());
+                    arm.transform.SetParent(props, false);
+                    arm.transform.position = lPos + Vector3.up * 6.35f + right * 0.35f;
+                    arm.transform.localScale = new Vector3(0.85f, 0.12f, 0.14f);
+                    arm.GetComponent<Renderer>().sharedMaterial = poleMat;
+
+                    var bulb = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    Destroy(bulb.GetComponent<Collider>());
+                    bulb.transform.SetParent(props, false);
+                    bulb.transform.position = lPos + Vector3.up * 6.26f + right * 0.65f;
+                    bulb.transform.localScale = new Vector3(0.45f, 0.08f, 0.24f);
+                    bulb.GetComponent<Renderer>().sharedMaterial = bulbMat;
+                }
+
+                // В Центре, на пл. Ленина, у Вокзала и во дворах — лавочки и урны строго вне дорог
+                if (count % 4 == 0)
+                {
+                    Vector3 bPos = mid + right * (s.width * 0.5f + 2.2f) + dir * 2.4f;
+                    if (!IsPointOnAnyRoad(bPos, 1.55f))
+                    {
+                        bPos.y = SampleTerrainHeight(bPos.x, bPos.z);
+                        var bench = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                        bench.name = "StreetBench";
+                        bench.transform.SetParent(props, false);
+                        bench.transform.position = bPos + Vector3.up * 0.28f;
+                        bench.transform.rotation = Quaternion.LookRotation(right);
+                        bench.transform.localScale = new Vector3(1.8f, 0.45f, 0.55f);
+                        bench.GetComponent<Renderer>().sharedMaterial = benchWoodMat;
+
+                        var bin = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                        bin.name = "StreetBin";
+                        bin.transform.SetParent(props, false);
+                        bin.transform.position = bPos + dir * 1.25f + Vector3.up * 0.35f;
+                        bin.transform.localScale = new Vector3(0.32f, 0.35f, 0.32f);
+                        bin.GetComponent<Renderer>().sharedMaterial = binMat;
+                    }
+                }
                 count++;
+            }
+        }
+
+        private void Build3DGrassTufts()
+        {
+            var sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            var mats = new[]
+            {
+                new Material(sh) { color = new Color(0.18f, 0.36f, 0.13f) },
+                new Material(sh) { color = new Color(0.24f, 0.43f, 0.16f) },
+                new Material(sh) { color = new Color(0.30f, 0.41f, 0.17f) }
+            };
+            foreach (var m in mats) { m.SetFloat("_Smoothness", 0.06f); m.SetFloat("_Cull", 0f); }
+
+            var verts = new List<Vector3>[3];
+            var tris = new List<int>[3];
+            for (int k = 0; k < 3; k++) { verts[k] = new List<Vector3>(); tris[k] = new List<int>(); }
+
+            var rng = new System.Random(1945);
+            int placed = 0;
+            for (int i = 0; i < RoadSegments.Count && placed < 7500; i += 2)
+            {
+                var s = RoadSegments[i];
+                if (s.isBridge || s.code > 3) continue;
+                Vector3 mid = (s.a + s.b) * 0.5f;
+                if (Mathf.Abs(mid.x - spawnPosition.x) > 1400f || Mathf.Abs(mid.z - spawnPosition.z) > 1400f) continue;
+
+                Vector3 dir = (s.b - s.a).normalized;
+                Vector3 right = new Vector3(dir.z, 0f, -dir.x);
+
+                for (int c = 0; c < 4; c++)
+                {
+                    float side = (c % 2 == 0) ? 1f : -1f;
+                    float along = (float)(rng.NextDouble() - 0.5) * Vector3.Distance(s.a, s.b);
+                    float outDist = s.width * 0.5f + 2.1f + (float)rng.NextDouble() * 8.5f;
+                    Vector3 p = mid + dir * along + right * (side * outDist);
+                    if (IsPointOnAnyRoad(p, 1.55f)) continue;
+
+                    p.y = SampleTerrainHeight(p.x, p.z);
+                    int bIdx = rng.Next(3);
+                    float h = 0.24f + (float)rng.NextDouble() * 0.26f;
+                    float w = 0.16f + (float)rng.NextDouble() * 0.14f;
+                    float ang = (float)(rng.NextDouble() * Mathf.PI);
+
+                    for (int blade = 0; blade < 2; blade++)
+                    {
+                        float ba = ang + blade * (Mathf.PI * 0.5f);
+                        Vector3 bx = new Vector3(Mathf.Cos(ba), 0f, Mathf.Sin(ba)) * w;
+                        Vector3 lean = new Vector3(Mathf.Sin(ba) * 0.06f, h, Mathf.Cos(ba) * 0.06f);
+                        var vl = verts[bIdx];
+                        var tl = tris[bIdx];
+                        int vb = vl.Count;
+                        vl.Add(p - bx);
+                        vl.Add(p + bx);
+                        vl.Add(p + bx * 0.45f + lean);
+                        vl.Add(p - bx * 0.45f + lean);
+                        tl.Add(vb); tl.Add(vb + 2); tl.Add(vb + 1);
+                        tl.Add(vb); tl.Add(vb + 3); tl.Add(vb + 2);
+                        tl.Add(vb); tl.Add(vb + 1); tl.Add(vb + 2);
+                        tl.Add(vb); tl.Add(vb + 2); tl.Add(vb + 3);
+                    }
+                    placed++;
+                }
+            }
+
+            var grassParent = new GameObject("GrassTufts3D").transform;
+            grassParent.SetParent(transform, false);
+            for (int k = 0; k < 3; k++)
+            {
+                if (verts[k].Count == 0) continue;
+                CreateMeshObject($"GrassTufts_{k}", grassParent, verts[k], null, tris[k], mats[k], false);
             }
         }
 

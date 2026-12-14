@@ -26,8 +26,6 @@ namespace BaranovichiGTA
         private Vector3 waypointPos = Vector3.zero;
         private readonly List<Vector3> gpsPath = new List<Vector3>();
         private float gpsRecalcTimer = 0f;
-        private GameObject waypointBeacon;
-        private LineRenderer gpsLine;
 
         private string phoneTab = "home"; // home | av | social | news | services
         private string newPostText = "";
@@ -77,17 +75,7 @@ namespace BaranovichiGTA
             dotTex = new Texture2D(1, 1);
             dotTex.SetPixel(0, 0, Color.white);
             dotTex.Apply();
-
-            var gpsGo = new GameObject("GPS_RouteLine");
-            gpsGo.transform.SetParent(transform, false);
-            gpsLine = gpsGo.AddComponent<LineRenderer>();
-            gpsLine.positionCount = 0;
-            gpsLine.startWidth = 2.4f;
-            gpsLine.endWidth = 2.4f;
-            gpsLine.material = new Material(Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default"));
-            gpsLine.startColor = new Color(0.78f, 0.25f, 1.0f);
-            gpsLine.endColor = new Color(0.95f, 0.45f, 1.0f);
-            gpsLine.enabled = false;
+            GTAModernUI.EnsureExists();
         }
 
         private void OnDestroy()
@@ -122,11 +110,7 @@ namespace BaranovichiGTA
 
         private void UpdateGPS()
         {
-            if (!hasWaypoint)
-            {
-                if (gpsLine != null) gpsLine.enabled = false;
-                return;
-            }
+            if (!hasWaypoint) return;
             float d = Vector2.Distance(new Vector2(transform.position.x, transform.position.z), new Vector2(waypointPos.x, waypointPos.z));
             if (d < 10f)
             {
@@ -139,16 +123,6 @@ namespace BaranovichiGTA
             {
                 gpsRecalcTimer = 1.2f;
                 ComputeRoadPath();
-            }
-            if (gpsLine != null && gpsPath.Count >= 2)
-            {
-                gpsLine.enabled = true;
-                gpsLine.positionCount = gpsPath.Count;
-                for (int i = 0; i < gpsPath.Count; i++)
-                {
-                    Vector3 p = gpsPath[i];
-                    gpsLine.SetPosition(i, new Vector3(p.x, BaranovichiCityLoader.SampleTerrainHeight(p.x, p.z) + 0.65f, p.z));
-                }
             }
         }
 
@@ -181,33 +155,46 @@ namespace BaranovichiGTA
                 return;
             }
 
-            // Поиск кратчайшего пути по графу дорог (Дейкстра)
-            var dist = new Dictionary<BaranovichiCityLoader.RoadNode, float>();
+            // Поиск кратчайшего пути по графу дорог (быстрый A* с эвристикой)
+            var gScore = new Dictionary<BaranovichiCityLoader.RoadNode, float>();
+            var fScore = new Dictionary<BaranovichiCityLoader.RoadNode, float>();
             var prev = new Dictionary<BaranovichiCityLoader.RoadNode, BaranovichiCityLoader.RoadNode>();
+            var closed = new HashSet<BaranovichiCityLoader.RoadNode>();
             var open = new List<BaranovichiCityLoader.RoadNode> { startN };
-            dist[startN] = 0f;
+            gScore[startN] = 0f;
+            fScore[startN] = Vector3.Distance(startN.pos, endN.pos);
+
+            BaranovichiCityLoader.RoadNode bestReached = startN;
+            float bestReachedDist = Vector3.Distance(startN.pos, endN.pos);
 
             int steps = 0;
-            while (open.Count > 0 && steps < 3500)
+            while (open.Count > 0 && steps < 12000)
             {
                 steps++;
                 int bestIdx = 0;
-                float bestD = dist[open[0]];
+                float bestF = fScore[open[0]];
                 for (int i = 1; i < open.Count; i++)
                 {
-                    float dVal = dist[open[i]];
-                    if (dVal < bestD) { bestD = dVal; bestIdx = i; }
+                    float fv = fScore[open[i]];
+                    if (fv < bestF) { bestF = fv; bestIdx = i; }
                 }
                 var cur = open[bestIdx];
                 open.RemoveAt(bestIdx);
-                if (cur == endN) break;
+                closed.Add(cur);
 
+                float dToEnd = Vector3.Distance(cur.pos, endN.pos);
+                if (dToEnd < bestReachedDist) { bestReachedDist = dToEnd; bestReached = cur; }
+                if (cur == endN) { bestReached = endN; break; }
+
+                float curG = gScore[cur];
                 foreach (var edge in cur.edges)
                 {
-                    float nd = bestD + Vector3.Distance(cur.pos, edge.to.pos);
-                    if (!dist.TryGetValue(edge.to, out float oldD) || nd < oldD)
+                    if (closed.Contains(edge.to)) continue;
+                    float nd = curG + Vector3.Distance(cur.pos, edge.to.pos);
+                    if (!gScore.TryGetValue(edge.to, out float oldD) || nd < oldD)
                     {
-                        dist[edge.to] = nd;
+                        gScore[edge.to] = nd;
+                        fScore[edge.to] = nd + Vector3.Distance(edge.to.pos, endN.pos);
                         prev[edge.to] = cur;
                         if (!open.Contains(edge.to)) open.Add(edge.to);
                     }
@@ -215,12 +202,12 @@ namespace BaranovichiGTA
             }
 
             gpsPath.Add(transform.position);
-            if (prev.ContainsKey(endN) || startN == endN)
+            if (prev.ContainsKey(bestReached) || startN == bestReached)
             {
                 var chain = new List<Vector3>();
-                var c = endN;
+                var c = bestReached;
                 int guard = 0;
-                while (c != null && guard++ < 800)
+                while (c != null && guard++ < 1500)
                 {
                     chain.Add(c.pos);
                     if (c == startN) break;
@@ -238,17 +225,6 @@ namespace BaranovichiGTA
             waypointPos = new Vector3(wx, wy, wz);
             hasWaypoint = true;
             ComputeRoadPath();
-            if (waypointBeacon != null) Destroy(waypointBeacon);
-            waypointBeacon = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            Destroy(waypointBeacon.GetComponent<Collider>());
-            waypointBeacon.name = "GPS_WaypointBeacon";
-            waypointBeacon.transform.position = waypointPos + Vector3.up * 22f;
-            waypointBeacon.transform.localScale = new Vector3(2.2f, 22f, 2.2f);
-            var m = new Material(Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard"));
-            m.color = new Color(0.78f, 0.22f, 1.0f, 0.7f);
-            m.EnableKeyword("_EMISSION");
-            m.SetColor("_EmissionColor", new Color(0.85f, 0.30f, 1.0f) * 2.2f);
-            waypointBeacon.GetComponent<Renderer>().sharedMaterial = m;
             police?.ShowBanner("GPS-маршрут по дорогам построен!", 2.2f);
         }
 
@@ -256,8 +232,6 @@ namespace BaranovichiGTA
         {
             hasWaypoint = false;
             gpsPath.Clear();
-            if (waypointBeacon != null) { Destroy(waypointBeacon); waypointBeacon = null; }
-            if (gpsLine != null) gpsLine.enabled = false;
         }
 
         private void Update()
@@ -317,25 +291,60 @@ namespace BaranovichiGTA
             Time.timeScale = bigMapOpen ? 0f : 1f;
         }
 
-        private void TryOpenNearestNPCDialog()
+        private BaranovichiNPC FindNearestTalkableNPC()
         {
             var npcs = FindObjectsByType<BaranovichiNPC>();
             BaranovichiNPC best = null;
-            float bd = 3.8f;
+            float bd = 4.6f;
             foreach (var n in npcs)
             {
-                if (n.health <= 0f) continue;
+                if (n == null || n.health <= 0f || n.boardedCar != null) continue;
                 float d = Vector3.Distance(transform.position, n.transform.position);
                 if (d < bd) { bd = d; best = n; }
             }
+            return best;
+        }
+
+        private void TryOpenNearestNPCDialog()
+        {
+            var best = FindNearestTalkableNPC();
             if (best != null)
             {
                 activeNpc = best;
                 activeNpc.isTalking = true;
                 dialogOpen = true;
-                dialogReply = best.role == NPCRole.Police && police != null && police.wantedLevel > 0
-                    ? $"Гражданин Мельник! Вы в розыске ({police.wantedLevel} ★)! Решаем вопрос или в ГОВД?"
-                    : "Здарова, земляк! Чё нового по Барановичам? Говори по делу.";
+                dialogReply = GetGreetingForNPC(best);
+            }
+        }
+
+        private string GetGreetingForNPC(BaranovichiNPC npc)
+        {
+            if (npc.role == NPCRole.Police)
+            {
+                if (police != null && police.wantedLevel > 0)
+                    return $"Гражданин Мельник! Вы в розыске ({police.wantedLevel} ★)! Решаем вопрос или едем в ГОВД?";
+                return "Добрый день. Соблюдайте порядок на улицах Барановичей.";
+            }
+            if (npc.role == NPCRole.Medic) return "Здравствуйте! Скорая 103 на связи. Нужна помощь или просто мимо проходите?";
+            if (npc.role == NPCRole.Fire) return "Здравия желаю! МЧС дежурит, всё под контролем.";
+            if (npc.role == NPCRole.OPG) return "Здарова, босс! Жду приказа, район под нами.";
+
+            switch (npc.archetype)
+            {
+                case NPCLifeArchetype.Alkoholic:
+                    return "Эээ... ик... здарова, братишка! Нет пару рублей на опохмел? Трубы горят...";
+                case NPCLifeArchetype.Gopnik:
+                    return "Чё надо, земляк? С какого района будешь, кого знаешь?";
+                case NPCLifeArchetype.Worker:
+                    return "Привет, мужик. Только со смены иду, ноги гудят. Чё хотел?";
+                case NPCLifeArchetype.Pensioner:
+                    return "Здравствуй, сынок! Куда торопишься? Цены-то в магазине видел?!";
+                case NPCLifeArchetype.Student:
+                    return "Хай! Я тут с пар иду, голова кипит. Что случилось?";
+                case NPCLifeArchetype.Businessman:
+                    return "Добрый день. У меня времени в обрез — говорите коротко и по делу.";
+                default:
+                    return "Здарова, земляк! Чё нового по Барановичам?";
             }
         }
 
@@ -352,8 +361,17 @@ namespace BaranovichiGTA
             GUI.skin.box.wordWrap = true;
             DrawMinimap();
             if (bigMapOpen) DrawBigMap();
-            if (phoneOpen) DrawPhone();
+            if (phoneOpen && GTAModernUI.Instance == null) DrawPhone();
             if (dialogOpen && activeNpc != null) DrawDialog();
+            else if (!phoneOpen && !bigMapOpen && (player == null || !player.IsInCar))
+            {
+                var nearNpc = FindNearestTalkableNPC();
+                if (nearNpc != null)
+                {
+                    string label = $"<b>[E] Поговорить: {nearNpc.npcName}</b> ({nearNpc.GetDisplayRole()})";
+                    GUI.Box(new Rect(Screen.width * 0.5f - 185f, Screen.height - 62f, 370f, 30f), label);
+                }
+            }
         }
 
         private void DrawMinimap()
@@ -495,19 +513,19 @@ namespace BaranovichiGTA
 
         private void DrawPathOnGui(Rect r, float camX, float camZ, float zoom, float asp, Color col, float thickness)
         {
+            GUI.BeginGroup(r);
             GUI.color = col;
             for (int i = 0; i < gpsPath.Count - 1; i++)
             {
                 Vector3 a = gpsPath[i], b = gpsPath[i + 1];
-                float ax = r.x + r.width * 0.5f + ((a.x - camX) / (zoom * asp)) * (r.width * 0.5f);
-                float ay = r.y + r.height * 0.5f - ((a.z - camZ) / zoom) * (r.height * 0.5f);
-                float bx = r.x + r.width * 0.5f + ((b.x - camX) / (zoom * asp)) * (r.width * 0.5f);
-                float by = r.y + r.height * 0.5f - ((b.z - camZ) / zoom) * (r.height * 0.5f);
+                float ax = r.width * 0.5f + ((a.x - camX) / (zoom * asp)) * (r.width * 0.5f);
+                float ay = r.height * 0.5f - ((a.z - camZ) / zoom) * (r.height * 0.5f);
+                float bx = r.width * 0.5f + ((b.x - camX) / (zoom * asp)) * (r.width * 0.5f);
+                float by = r.height * 0.5f - ((b.z - camZ) / zoom) * (r.height * 0.5f);
 
                 Vector2 p0 = new Vector2(ax, ay), p1 = new Vector2(bx, by);
-                if (!r.Contains(p0) && !r.Contains(p1)) continue;
                 float len = Vector2.Distance(p0, p1);
-                if (len < 1f) continue;
+                if (len < 0.8f || len > 4000f) continue;
                 float ang = Mathf.Atan2(p1.y - p0.y, p1.x - p0.x) * Mathf.Rad2Deg;
                 Matrix4x4 prev = GUI.matrix;
                 GUIUtility.RotateAroundPivot(ang, p0);
@@ -515,6 +533,7 @@ namespace BaranovichiGTA
                 GUI.matrix = prev;
             }
             GUI.color = Color.white;
+            GUI.EndGroup();
         }
 
         private void DrawPhone()
@@ -538,6 +557,12 @@ namespace BaranovichiGTA
                 if (GUILayout.Button("🗺️  Районы Барановичей (Навигатор)", GUILayout.Height(40))) phoneTab = "districts";
                 if (GUILayout.Button("🌗  Перемотать время (+6 ч)")) CycleTime();
                 if (GUILayout.Button("🌦️  Сменить погоду (Ясно/Дождь/Снег)")) WeatherAndTimeSystem.Instance?.CycleWeather();
+                if (GUILayout.Button("🎬  Пересмотреть кат-сцену (Психушка)"))
+                {
+                    phoneOpen = false;
+                    SyncCursorState();
+                    PsychWardAndMenuSystem.Instance?.StartIntroCutscene();
+                }
             }
             else if (phoneTab == "districts")
             {
@@ -633,6 +658,68 @@ namespace BaranovichiGTA
             if (GUI.Button(new Rect(x + w - 148, y + h - 38, 136, 28), "✕ Убрать (P)")) phoneOpen = false;
         }
 
+        public void PublicCycleTime() => CycleTime();
+        public void PublicClosePhone() { phoneOpen = false; SyncCursorState(); }
+
+        public void PublicTeleportTo(string label, Vector3 targetPos)
+        {
+            if (player == null || player.IsInCar) return;
+            targetPos.y = BaranovichiCityLoader.SampleTerrainHeight(targetPos.x, targetPos.z) + 0.7f;
+            var cc = player.GetComponent<CharacterController>();
+            if (cc != null) cc.enabled = false;
+            player.transform.position = targetPos;
+            if (cc != null) cc.enabled = true;
+            phoneOpen = false;
+            SyncCursorState();
+            police?.ShowBanner($"Прибыли: {label}", 2.6f);
+        }
+
+        public void PublicBuyCar(string label, int cost, VehicleKind kind, Color paint)
+        {
+            if (player == null) return;
+            if (player.moneyBYN >= cost)
+            {
+                player.moneyBYN -= cost;
+                Vector3 spawnPos = transform.position + transform.forward * 5.2f + Vector3.up * 0.25f;
+                RealisticCarBuilder.BuildCar($"Ordered_{kind}", kind, paint, spawnPos, transform.rotation);
+                posts.Insert(0, new Post { author = "Очевидец Барановичи", text = $"Кто-то только что заказал {label} с av.by прямо к себе!", likes = 3 });
+                police?.ShowBanner($"{label} доставлен рядом!", 3f);
+            }
+            else police?.ShowBanner($"Нужно {cost} BYN!", 2.5f);
+        }
+
+        public void PublicBuyMedkit()
+        {
+            if (player == null) return;
+            if (player.moneyBYN >= 18) { player.moneyBYN -= 18; player.health = Mathf.Min(100f, player.health + 50f); police?.ShowBanner("+50 HP!", 2f); }
+            else police?.ShowBanner("Нужно 18 BYN!", 2f);
+        }
+
+        public void PublicCallOPG()
+        {
+            if (player == null) return;
+            if (player.moneyBYN >= 120) { player.moneyBYN -= 120; SpawnOPGFighters(); }
+            else police?.ShowBanner("Нужно 120 BYN!", 2f);
+        }
+
+        public void PublicBribePolice()
+        {
+            if (player == null || police == null || police.wantedLevel <= 0) return;
+            int cost = police.wantedLevel * 150;
+            if (player.moneyBYN >= cost) { player.moneyBYN -= cost; police.wantedLevel = 0; police.ShowBanner($"Дело замято (-{cost} BYN)", 2.5f); }
+            else police?.ShowBanner($"Нужно {cost} BYN!", 2f);
+        }
+
+        public void PublicCallService(VehicleKind kind) => SpawnServiceCar(kind);
+        public int PublicPostsCount => posts.Count;
+        public (string author, string text, int likes, bool liked) PublicGetPost(int i) => (posts[i].author, posts[i].text, posts[i].likes, posts[i].liked);
+        public void PublicToggleLike(int i) { posts[i].liked = !posts[i].liked; posts[i].likes += posts[i].liked ? 1 : -1; }
+        public void PublicAddPost(string txt)
+        {
+            if (!string.IsNullOrWhiteSpace(txt))
+                posts.Insert(0, new Post { author = "Данил Мельник", text = txt.Trim(), likes = 1, liked = true });
+        }
+
         private void DrawDistrictBtn(string label, Vector3 targetPos)
         {
             if (GUILayout.Button(label, GUILayout.Height(32)) && player != null && !player.IsInCar)
@@ -702,11 +789,11 @@ namespace BaranovichiGTA
 
         private void DrawDialog()
         {
-            float w = 520f, h = 220f;
+            float w = 540f, h = 250f;
             float x = (Screen.width - w) * 0.5f, y = Screen.height - h - 24f;
             GUI.Box(new Rect(x, y, w, h), "");
             GUILayout.BeginArea(new Rect(x + 14, y + 12, w - 28, h - 24));
-            GUILayout.Label($"<b>{activeNpc.role}</b>");
+            GUILayout.Label($"<b>{activeNpc.npcName}</b> — {activeNpc.GetDisplayRole()}  <i>({activeNpc.currentActivity})</i>");
             GUILayout.Label(dialogReply);
             GUILayout.Space(6);
 
@@ -718,17 +805,125 @@ namespace BaranovichiGTA
                     if (player.moneyBYN >= fine) { player.moneyBYN -= fine; police.wantedLevel = 0; dialogReply = "Квитанция оформлена. Свободен!"; }
                     else dialogReply = "Денег нет! Пакуем в ГОВД!";
                 }
+                int bribe = Mathf.Max(30, fine / 2);
+                if (GUILayout.Button($"2. Договориться по-тихому ({bribe} BYN)"))
+                {
+                    if (player.authority >= 45 && player.moneyBYN >= bribe)
+                    {
+                        player.moneyBYN -= bribe;
+                        police.wantedLevel = 0;
+                        dialogReply = "Ладно, Мельник, на первый раз не видел тебя. Вали отсюда.";
+                    }
+                    else if (player.authority < 45) dialogReply = "С таким авторитетом даже не подходи с такими разговорами!";
+                    else dialogReply = "Не хватает наличных! Оформляем протокол.";
+                }
+            }
+            else if (activeNpc.role == NPCRole.Medic)
+            {
+                if (GUILayout.Button("1. «Как смена на скорой?»"))
+                    dialogReply = "Вызовов хватает: то на Южном кто-то упадёт, то лихачи на проспекте кого-то зацепят.";
+                if (GUILayout.Button("2. «Подлечите, пожалуйста (25 BYN)»"))
+                {
+                    if (player.moneyBYN >= 25)
+                    {
+                        player.moneyBYN -= 25;
+                        player.health = Mathf.Min(100f, player.health + 45f);
+                        dialogReply = "Готово, держитесь крепче и не лезьте в драки!";
+                    }
+                    else dialogReply = "Извините, лекарства сейчас не бесплатные — нужно 25 BYN.";
+                }
+            }
+            else if (activeNpc.role == NPCRole.Police || activeNpc.role == NPCRole.Fire || activeNpc.role == NPCRole.OPG)
+            {
+                if (GUILayout.Button("1. «Как обстановка в Барановичах?»"))
+                {
+                    dialogReply = activeNpc.role == NPCRole.Police ? "Патрулируем Центр и Северный, смотрим за порядком."
+                        : activeNpc.role == NPCRole.Fire ? "Пока без пожаров, тьфу-тьфу. На улице аккуратнее."
+                        : posts.Count > 0 ? $"Пацаны пишут в Барановичи Live: {posts[0].text}" : "На районе всё ровно, босс.";
+                }
             }
             else
             {
-                if (GUILayout.Button("1. «Чё нового в Барановичах?»"))
+                if (GUILayout.Button("1. «Чё по жизни и что нового в городе?»"))
                 {
-                    dialogReply = posts.Count > 0 ? $"В Барановичи Live пишут: {posts[0].text}" : "Всё тихо на районе.";
+                    string news = posts.Count > 0 ? posts[Random.Range(0, posts.Count)].text : "Всё тихо на районе.";
+                    switch (activeNpc.archetype)
+                    {
+                        case NPCLifeArchetype.Alkoholic:
+                            dialogReply = $"Эх, вчера с Толиком у Копеечки сидели... Говорят: {news}";
+                            break;
+                        case NPCLifeArchetype.Gopnik:
+                            dialogReply = $"Да пацаны на районе трут, что {news}";
+                            break;
+                        case NPCLifeArchetype.Worker:
+                            dialogReply = $"Цены растут, а смены длинные... Слышал, {news}";
+                            break;
+                        case NPCLifeArchetype.Pensioner:
+                            dialogReply = $"Ой, молодёжь носится как угорелая! Вон соседка говорила: {news}";
+                            break;
+                        case NPCLifeArchetype.Student:
+                            dialogReply = $"Короче, в телеге Барановичи Live все постят: {news}";
+                            break;
+                        case NPCLifeArchetype.Businessman:
+                            dialogReply = $"Налоги душат, аренда растёт. Из новостей: {news}";
+                            break;
+                        default:
+                            dialogReply = $"В Барановичи Live пишут: {news}";
+                            break;
+                    }
                 }
-                if (activeNpc.role == NPCRole.Civil && GUILayout.Button("2. «Го в мою ОПГ „Барановичи“!»"))
+
+                if (activeNpc.archetype == NPCLifeArchetype.Alkoholic && !activeNpc.helpedByPlayer)
                 {
-                    activeNpc.role = NPCRole.OPG;
-                    dialogReply = "Погнали, босс! Теперь я с тобой!";
+                    if (GUILayout.Button("2. «Держи 5 BYN на опохмел»"))
+                    {
+                        if (player.moneyBYN >= 5)
+                        {
+                            player.moneyBYN -= 5;
+                            activeNpc.helpedByPlayer = true;
+                            player.authority = Mathf.Min(DanilController.MaxAuthority, player.authority + 2);
+                            dialogReply = "Вот это ты настоящий мужик, Данил! Уважаю! Говорят, у вокзала и в промзоне сейчас неплохо платят.";
+                        }
+                        else dialogReply = "У самого по карманам пусто? Ну бывай тогда...";
+                    }
+                }
+
+                bool canInviteToOPG = activeNpc.archetype == NPCLifeArchetype.Gopnik
+                    || activeNpc.archetype == NPCLifeArchetype.Worker
+                    || activeNpc.archetype == NPCLifeArchetype.Student
+                    || activeNpc.archetype == NPCLifeArchetype.Alkoholic;
+
+                if (canInviteToOPG && !activeNpc.recruitedAttempted && GUILayout.Button("3. «Го в мою ОПГ „Барановичи“!»"))
+                {
+                    activeNpc.recruitedAttempted = true;
+                    bool agreed = false;
+                    if (activeNpc.archetype == NPCLifeArchetype.Gopnik)
+                        agreed = player.authority >= 35 || Random.value < 0.55f;
+                    else if (activeNpc.archetype == NPCLifeArchetype.Worker)
+                        agreed = player.authority >= 60 && Random.value < 0.45f;
+                    else if (activeNpc.archetype == NPCLifeArchetype.Student)
+                        agreed = player.authority >= 50 && Random.value < 0.30f;
+                    else if (activeNpc.archetype == NPCLifeArchetype.Alkoholic)
+                        agreed = activeNpc.helpedByPlayer && Random.value < 0.35f;
+
+                    if (agreed)
+                    {
+                        activeNpc.role = NPCRole.OPG;
+                        activeNpc.currentActivity = "Прикрывает Данила";
+                        dialogReply = activeNpc.archetype == NPCLifeArchetype.Gopnik
+                            ? "Погнали, босс! Покажем этому городу, кто тут главный!"
+                            : "Ладно, уговорил! С такими условиями я в деле.";
+                    }
+                    else
+                    {
+                        dialogReply = activeNpc.archetype == NPCLifeArchetype.Gopnik
+                            ? "Сорян, но авторитета у тебя пока маловато. Подкачайся на районе!"
+                            : activeNpc.archetype == NPCLifeArchetype.Worker
+                            ? "Не, мужик, мне семью кормить надо и завтра к 7 на завод!"
+                            : activeNpc.archetype == NPCLifeArchetype.Student
+                            ? "Не-не, у меня сессия, мне проблемы с ГОВД вообще не нужны."
+                            : "Ик... я до ларька еле дошёл, какой из меня боец ОПГ...";
+                    }
                 }
             }
             if (GUILayout.Button("Закрыть (Esc)")) CloseDialog();
