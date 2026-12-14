@@ -219,6 +219,7 @@ export function makeCarModel(color, type = 'civil', hasDriver = true) {
   root.userData.chassis = chassis;
   root.userData.driver = driver;
   root.userData.wheelR = rWheel;
+  root.userData.bodyMat = bodyMat;
   return root;
 }
 
@@ -244,9 +245,24 @@ export class Car {
     this.gear = 1;
     this.rpm = 900;
     this.damage = 0;
+    this.fireTimer = 0;
+    this.exploded = false;
     this.crash = 0;
     this.setDriverVisible(hasDriver);
     this.sync(0, false);
+  }
+
+  applyDamage(amount, effects) {
+    if (this.exploded) return;
+    this.damage = Math.min(100, this.damage + amount);
+    if (effects && amount > 4) {
+      const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+      for (let i = 0; i < 6; i++) effects.emitSpark(this.x + fx * 1.8, this.y + 0.6, this.z + fz * 1.8);
+    }
+    if (this.damage > 30 && this.mesh.userData.bodyMat) {
+      const f = Math.max(0.25, 1 - (this.damage - 30) / 90);
+      this.mesh.userData.bodyMat.color.setHex(this.color).multiplyScalar(f);
+    }
   }
 
   setDriverVisible(v) {
@@ -257,7 +273,36 @@ export class Car {
     return this.vx * Math.sin(this.heading) + this.vz * Math.cos(this.heading);
   }
 
-  update(dt, input, index) {
+  update(dt, input, index, effects = null, onExplode = null) {
+    if (this.exploded) {
+      this.vx *= 0.9; this.vz *= 0.9;
+      if (effects && Math.random() < 0.2) effects.emitSmoke(this.x, this.y + 0.9, this.z, true);
+      this.sync(dt, false);
+      return;
+    }
+
+    // Дым и возгорание двигателя при сильном уроне
+    if (effects && this.damage >= 55) {
+      const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+      const hoodX = this.x + fx * 1.45, hoodZ = this.z + fz * 1.45;
+      if (Math.random() < (this.damage >= 85 ? 0.85 : 0.35)) {
+        effects.emitSmoke(hoodX, this.y + 1.0, hoodZ, this.damage >= 80);
+      }
+      if (this.damage >= 85) {
+        this.fireTimer += dt;
+        if (Math.random() < 0.9) effects.emitFire(hoodX, this.y + 0.95, hoodZ, 1.15);
+        if (this.fireTimer >= 4.2) {
+          this.exploded = true;
+          this.sirenOn = false;
+          this.vy = 5.5;
+          if (this.mesh.userData.bodyMat) this.mesh.userData.bodyMat.color.setHex(0x1a1a1a);
+          effects.explode(this.x, this.y, this.z);
+          if (onExplode) onExplode(this);
+          return;
+        }
+      }
+    }
+
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
     const rx = fz, rz = -fx;
     let fwd = this.vx * fx + this.vz * fz;
@@ -361,7 +406,7 @@ export class Car {
       const vn = this.vx * res.nx + this.vz * res.nz;
       if (vn < 0) {
         this.crash = -vn;
-        if (this.crash > 6) this.damage = Math.min(100, this.damage + Math.round(this.crash * 1.1));
+        if (this.crash > 6) this.applyDamage(Math.round(this.crash * 1.4), effects);
         this.vx -= res.nx * vn * 1.35;
         this.vz -= res.nz * vn * 1.35;
         this.vx *= 0.65; this.vz *= 0.65;

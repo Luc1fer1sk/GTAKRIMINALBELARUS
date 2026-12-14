@@ -1,21 +1,55 @@
-// NPC: жители Барановичей, Милиция/ГАИ, Врачи скорой, Пожарные МЧС
+// Живые NPC Барановичей: общение друг с другом, ОПГ, Милиция/ГАИ, Врачи, МЧС + динамический спавн вокруг игрока
 import * as THREE from 'three';
 import { buildHumanMesh } from './player.js';
 
-const CIVIL_COLORS = [0x37474f, 0x6d4c41, 0x2e7d32, 0x1565c0, 0x8e24aa, 0xef6c00, 0x546e7a, 0x4e342e];
+const CIVIL_COLORS = [0x37474f, 0x6d4c41, 0x2e7d32, 0x1565c0, 0x8e24aa, 0xef6c00, 0x546e7a, 0x4e342e, 0x455a64];
 const NAMES = {
-  police: ['Лейтенант Ковалёв', 'Сержант Жук', 'Капитан Савченко', 'Старшина Белов'],
+  police: ['Лейтенант Ковалёв', 'Сержант Жук', 'Капитан Савченко', 'Старшина Белов', 'Инспектор ГАИ Крот'],
   medic: ['Доктор Мороз', 'Фельдшер Ткачёва', 'Врач Соколова', 'Санитар Петрович'],
-  fire: ['Спасатель Громов', 'Прапорщик Дуб', 'Пожарный Мельник (однофамилец)', 'Боец МЧС Орлов'],
-  civil: ['Дядя Вася', 'Пацан Серёга', 'Студентка Алина', 'Бабушка Зина', 'Артём с Восточного', 'Виталик', 'Тётя Люда'],
+  fire: ['Спасатель Громов', 'Прапорщик Дуб', 'Боец МЧС Орлов'],
+  civil: ['Дядя Вася', 'Пацан Серёга', 'Студентка Алина', 'Бабушка Зина', 'Артём с Восточного', 'Виталик', 'Тётя Люда', 'Макс Боксёр', 'Жека'],
 };
+
+const SMALL_TALK = [
+  'Здарова, как сам?',
+  'Слышал, на Чкалова ГОВД усилили?',
+  'Опять на Советской пробка...',
+  'Видел тачку? Носится как угорелый!',
+  'Пойдём на вокзал за шаурмой?',
+  'Пацаны говорят, Мельник движ мутит.',
+];
 
 function pick(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
+function makeSpeechSprite(text) {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 96;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(15, 18, 24, 0.85)';
+  g.beginPath();
+  g.roundRect(8, 8, 496, 80, 18);
+  g.fill();
+  g.strokeStyle = '#8bc34a';
+  g.lineWidth = 4;
+  g.stroke();
+  g.fillStyle = '#ffffff';
+  g.font = 'bold 26px Segoe UI, Arial';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(text, 256, 48);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false }));
+  sp.scale.set(2.8, 0.52, 1);
+  sp.position.set(0, 2.25, 0);
+  return sp;
+}
+
 export class NPC {
   constructor(scene, x, z, role = 'civil') {
+    this.scene = scene;
     this.role = role;
     this.name = pick(NAMES[role] || NAMES.civil);
 
@@ -40,16 +74,42 @@ export class NPC {
     this.heading = Math.random() * Math.PI * 2;
     this.walkPhase = Math.random() * 6;
     this.radius = 0.42;
-    this.speed = role === 'civil' ? 1.7 + Math.random() * 0.7 : 2.1;
+    this.speed = role === 'civil' ? 1.65 + Math.random() * 0.75 : 2.1;
     this.turnTimer = 1 + Math.random() * 4;
     this.fleeTimer = 0;
     this.knockedTimer = 0;
     this.talking = false;
+    this.inOPG = false;
+    this.chatPartner = null;
+    this.chatTimer = 0;
+    this.chatCooldown = 4 + Math.random() * 12;
+    this.bubble = null;
     this.sync(0, 0);
+  }
+
+  say(text, duration = 3.5) {
+    if (this.bubble) {
+      this.mesh.remove(this.bubble);
+      this.bubble.material.map.dispose();
+      this.bubble.material.dispose();
+    }
+    this.bubble = makeSpeechSprite(text);
+    this.mesh.add(this.bubble);
+    this.chatTimer = Math.max(this.chatTimer, duration);
+  }
+
+  clearBubble() {
+    if (this.bubble) {
+      this.mesh.remove(this.bubble);
+      this.bubble.material.map.dispose();
+      this.bubble.material.dispose();
+      this.bubble = null;
+    }
   }
 
   update(dt, index, targetPos, wantedLevel) {
     if (this.knockedTimer > 0) {
+      this.clearBubble();
       this.knockedTimer -= dt;
       this.x += this.vx * dt;
       this.z += this.vz * dt;
@@ -61,12 +121,28 @@ export class NPC {
     }
     this.mesh.rotation.x = 0;
 
+    if (this.chatCooldown > 0) this.chatCooldown -= dt;
+
     if (this.talking) {
-      // В диалоге поворачиваемся к игроку и стоим
+      this.clearBubble();
       const dx = targetPos.x - this.x, dz = targetPos.z - this.z;
       this.heading = Math.atan2(dx, dz);
       this.sync(dt, 0);
       return;
+    }
+
+    // Общение двух NPC между собой
+    if (this.chatTimer > 0) {
+      this.chatTimer -= dt;
+      if (this.chatTimer <= 0) {
+        this.clearBubble();
+        this.chatPartner = null;
+        this.chatCooldown = 10 + Math.random() * 15;
+      } else if (this.chatPartner) {
+        this.heading = Math.atan2(this.chatPartner.x - this.x, this.chatPartner.z - this.z);
+        this.sync(dt, 0);
+        return;
+      }
     }
 
     let moveSpeed = this.speed;
@@ -74,13 +150,21 @@ export class NPC {
     const dzToPlayer = targetPos.z - this.z;
     const distToPlayer = Math.hypot(dxToPlayer, dzToPlayer);
 
-    if (this.role === 'police' && wantedLevel > 0 && distToPlayer < 95) {
-      // Милиция преследует нарушителя!
+    if (this.inOPG) {
+      // Участник ОПГ игрока следует за ним!
+      if (distToPlayer > 3.5 && distToPlayer < 120) {
+        this.heading = Math.atan2(dxToPlayer, dzToPlayer);
+        moveSpeed = distToPlayer > 8 ? 6.8 : 3.2;
+      } else {
+        moveSpeed = 0;
+        this.heading = Math.atan2(dxToPlayer, dzToPlayer);
+      }
+    } else if (this.role === 'police' && wantedLevel > 0 && distToPlayer < 110) {
       this.heading = Math.atan2(dxToPlayer, dzToPlayer);
-      moveSpeed = 5.4;
+      moveSpeed = 5.6;
     } else if (this.fleeTimer > 0) {
       this.fleeTimer -= dt;
-      moveSpeed = 5.0;
+      moveSpeed = 5.2;
     } else {
       this.turnTimer -= dt;
       if (this.turnTimer <= 0) {
@@ -89,15 +173,17 @@ export class NPC {
       }
     }
 
-    this.vx = Math.sin(this.heading) * moveSpeed;
-    this.vz = Math.cos(this.heading) * moveSpeed;
-    this.x += this.vx * dt;
-    this.z += this.vz * dt;
+    if (moveSpeed > 0.05) {
+      this.vx = Math.sin(this.heading) * moveSpeed;
+      this.vz = Math.cos(this.heading) * moveSpeed;
+      this.x += this.vx * dt;
+      this.z += this.vz * dt;
 
-    const res = index.resolveCircle(this.x, this.z, this.radius);
-    if (res.hit) {
-      this.x = res.x; this.z = res.z;
-      this.heading += Math.PI * 0.65;
+      const res = index.resolveCircle(this.x, this.z, this.radius);
+      if (res.hit) {
+        this.x = res.x; this.z = res.z;
+        this.heading += Math.PI * 0.65;
+      }
     }
 
     const floorY = index.groundHeight(this.x, this.z);
@@ -123,29 +209,60 @@ export class NPC {
   }
 }
 
+/** Проверяет встречи NPC друг с другом (диалоги на улицах) и переносит далёких поближе */
+export function updateNPCSocialAndCrowd(npcs, index, px, pz) {
+  // Перенос слишком далёких (> 420м) поближе, чтобы вокруг игрока всегда была толпа
+  for (const n of npcs) {
+    if (n.inOPG || n.talking) continue;
+    if (Math.hypot(n.x - px, n.z - pz) > 420) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 70 + Math.random() * 170;
+      const res = index.resolveCircle(px + Math.cos(ang) * dist, pz + Math.sin(ang) * dist, 0.8);
+      n.x = res.x; n.z = res.z;
+    }
+  }
+
+  // Случайные диалоги двух прохожих друг с другом
+  for (let i = 0; i < npcs.length; i++) {
+    const a = npcs[i];
+    if (a.role !== 'civil' || a.inOPG || a.talking || a.chatPartner || a.chatCooldown > 0 || a.knockedTimer > 0) continue;
+    if (Math.hypot(a.x - px, a.z - pz) > 55) continue;
+    for (let j = i + 1; j < npcs.length; j++) {
+      const b = npcs[j];
+      if (b.role !== 'civil' || b.inOPG || b.talking || b.chatPartner || b.chatCooldown > 0 || b.knockedTimer > 0) continue;
+      if (Math.hypot(a.x - b.x, a.z - b.z) < 2.6) {
+        a.chatPartner = b;
+        b.chatPartner = a;
+        a.say(pick(SMALL_TALK), 4.0);
+        b.chatTimer = 4.0;
+        break;
+      }
+    }
+  }
+}
+
 export function spawnCityNPCs(scene, index, cx, cz) {
   const npcs = [];
-  // Обязательные службы прямо в центре рядом со спавном, чтобы можно было сразу пообщаться
   const nearOffsets = [
     ['police', 12, 8],
     ['medic', -14, 10],
     ['fire', 18, -12],
     ['civil', -8, -9],
     ['civil', 6, 15],
+    ['civil', -5, 6],
+    ['civil', 11, -5],
   ];
   for (const [role, ox, oz] of nearOffsets) {
     const res = index.resolveCircle(cx + ox, cz + oz, 0.8);
     npcs.push(new NPC(scene, res.x, res.z, role));
   }
 
-  // Ещё ~45 NPC на улицах города (в радиусе 500 м вокруг центра)
-  const roles = ['civil', 'civil', 'civil', 'civil', 'police', 'medic', 'fire'];
-  for (const spot of index.parkingSpots(45, 777)) {
-    const d = Math.hypot(spot.x - cx, spot.z - cz);
-    if (d > 600) continue;
-    const role = roles[npcs.length % roles.length];
-    const res = index.resolveCircle(spot.x + 2.2, spot.z + 2.2, 0.7);
-    npcs.push(new NPC(scene, res.x, res.z, role));
+  const roles = ['civil', 'civil', 'civil', 'civil', 'civil', 'police', 'medic', 'fire'];
+  for (let i = 0; i < 78; i++) {
+    const ang = Math.random() * Math.PI * 2;
+    const dist = 25 + Math.random() * 320;
+    const res = index.resolveCircle(cx + Math.cos(ang) * dist, cz + Math.sin(ang) * dist, 0.8);
+    npcs.push(new NPC(scene, res.x, res.z, roles[i % roles.length]));
   }
   return npcs;
 }

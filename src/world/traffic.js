@@ -30,11 +30,11 @@ let cachedGraph = null;
 export function spawnSpecialVehicles(scene, index, cx, cz) {
   cachedGraph = buildRoadGraph(index);
   const list = [];
-  const nearNodes = cachedGraph.filter((n) => Math.hypot(n.x - cx, n.z - cz) < 520);
+  const nearNodes = cachedGraph.filter((n) => Math.hypot(n.x - cx, n.z - cz) < 750);
 
   const types = ['civil', 'suv', 'van', 'police', 'civil', 'suv', 'ambulance', 'civil', 'fire', 'police', 'van', 'civil'];
-  for (let i = 0; i < Math.min(34, nearNodes.length); i++) {
-    const node = nearNodes[Math.floor((i * 7) % nearNodes.length)];
+  for (let i = 0; i < Math.min(55, nearNodes.length); i++) {
+    const node = nearNodes[Math.floor((i * 11) % nearNodes.length)];
     const edge = node.edges[0];
     const dx = edge.to.x - node.x, dz = edge.to.z - node.z;
     const l = Math.hypot(dx, dz) || 1;
@@ -79,10 +79,23 @@ export function dispatchService(scene, index, cars, npcs, px, pz, serviceType) {
   return car;
 }
 
-/** Обновляет AI трафика: езда по графу дорог, полоса, светофоры, дистанция и погоня */
-export function updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, npcs, wantedLevel, trafficLights) {
+/** Обновляет AI трафика: езда по графу дорог, полоса, светофоры, дистанция, перенос далёких, погоня */
+export function updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, npcs, wantedLevel, trafficLights, effects, onExplode) {
   for (const c of cars) {
     if (c === currentCar || !c.isTraffic) continue;
+
+    // Если машина трафика уехала дальше 700м — возвращаем на дорогу ближе к игроку
+    if (!c.dispatchTarget && !c.exploded && Math.hypot(c.x - targetPos.x, c.z - targetPos.z) > 700 && cachedGraph && cachedGraph.length) {
+      const node = cachedGraph[Math.floor(Math.random() * cachedGraph.length)];
+      if (Math.hypot(node.x - targetPos.x, node.z - targetPos.z) < 480) {
+        const edge = node.edges[0];
+        c.x = node.x; c.z = node.z;
+        c.vx = 0; c.vz = 0;
+        c.heading = Math.atan2(edge.to.x - node.x, edge.to.z - node.z);
+        c.routeNode = node;
+        c.routeTarget = edge.to;
+      }
+    }
 
     let goalX = null, goalZ = null;
     let desiredSpeed = 10.5;
@@ -158,15 +171,15 @@ export function updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, n
         right: diff < -0.10,
         handbrake: mustStop && spd <= 1.5,
       };
-      c.update(dt, input, index);
+      c.update(dt, input, index, effects, onExplode);
     } else {
-      c.update(dt, null, index);
+      c.update(dt, null, index, effects, onExplode);
     }
   }
 }
 
 /** Упругие столкновения машина–машина (в радиусе 180м) и машина–NPC */
-export function resolveCollisions(cars, currentCar, npcs, player, onCrime) {
+export function resolveCollisions(cars, currentCar, npcs, player, onCrime, effects) {
   const px = currentCar ? currentCar.x : player.x;
   const pz = currentCar ? currentCar.z : player.z;
   const nearCars = [];
@@ -208,10 +221,13 @@ export function resolveCollisions(cars, currentCar, npcs, player, onCrime) {
         b.vx += jImp * invMassB * nx;
         b.vz += jImp * invMassB * nz;
         const impact = -velAlongNormal;
-        if (a === currentCar && impact > 5) {
-          a.crash = Math.max(a.crash, impact);
-          a.damage = Math.min(100, a.damage + Math.round(impact * 0.9));
-          if (b.type === 'police' && impact > 7) onCrime(1);
+        a.applyDamage(Math.round(impact * 1.1), effects);
+        b.applyDamage(Math.round(impact * 1.1), effects);
+        if ((a === currentCar || b === currentCar) && impact > 5) {
+          const cur = a === currentCar ? a : b;
+          cur.crash = Math.max(cur.crash, impact);
+          if (impact > 9) player.hp = Math.max(0, player.hp - Math.round((impact - 8) * 1.6));
+          if ((a.type === 'police' || b.type === 'police') && impact > 6) onCrime(1);
         }
       }
     }

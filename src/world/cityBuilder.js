@@ -355,60 +355,120 @@ function makeFacadeTexture() {
   return t;
 }
 
-// Здание и вывеска Барановичского ГОВД (ул. Чкалова, 5: x=642.8, z=161.5)
-export const GOVD_POS = { x: 642.8, z: 161.5 };
+// Несколько отделений милиции / ГОВД по разным районам Барановичей
+export const GOVD_STATIONS = [
+  { name: 'Барановичский ГОВД (ул. Чкалова, 5)', x: 642.8, z: 161.5 },
+  { name: 'Опорный пункт ГОВД (Вокзал Полесские)', x: 280.0, z: 950.0 },
+  { name: 'Отделение милиции (Северный мкр-н)', x: -950.0, z: -1350.0 },
+];
+export const GOVD_POS = GOVD_STATIONS[0];
+
+// Анимированный шейдер реалистичной воды (волны, блики солнца, отражение неба)
+function makeWaterMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uSunDir: { value: new THREE.Vector3(-0.5, 0.75, 0.35).normalize() },
+    },
+    vertexShader: `
+      varying vec3 vWorldPos;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uSunDir;
+      varying vec3 vWorldPos;
+
+      float wave(vec2 p, float t) {
+        return sin(p.x * 0.45 + t * 1.4) * 0.5
+             + cos(p.y * 0.55 - t * 1.1) * 0.5
+             + sin((p.x + p.y) * 0.32 + t * 0.9) * 0.4;
+      }
+
+      void main() {
+        vec2 p = vWorldPos.xz;
+        float e = 0.25;
+        float h0 = wave(p, uTime);
+        float hx = wave(p + vec2(e, 0.0), uTime);
+        float hz = wave(p + vec2(0.0, e), uTime);
+        vec3 n = normalize(vec3((h0 - hx) * 0.28, 1.0, (h0 - hz) * 0.28));
+
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.0);
+
+        vec3 deepCol = vec3(0.06, 0.22, 0.36);
+        vec3 shallowCol = vec3(0.11, 0.38, 0.52);
+        vec3 skyCol = vec3(0.62, 0.80, 0.96);
+
+        vec3 col = mix(deepCol, shallowCol, clamp(h0 * 0.25 + 0.5, 0.0, 1.0));
+        col = mix(col, skyCol, clamp(fresnel * 0.75 + 0.12, 0.0, 0.85));
+
+        // Солнечные блики на ряби
+        vec3 halfV = normalize(uSunDir + viewDir);
+        float spec = pow(max(dot(n, halfV), 0.0), 90.0);
+        col += vec3(1.0, 0.95, 0.82) * spec * 1.15;
+
+        gl_FragColor = vec4(col, 0.92);
+      }
+    `,
+    transparent: true,
+  });
+}
 
 function buildGOVDLandmark(group) {
-  const g = new THREE.Group();
-  g.position.set(GOVD_POS.x, 0, GOVD_POS.z);
+  for (const st of GOVD_STATIONS) {
+    const g = new THREE.Group();
+    g.position.set(st.x, 0, st.z);
 
-  // Асфальтовая площадка перед ГОВД
-  const pad = new THREE.Mesh(
-    new THREE.PlaneGeometry(34, 26),
-    new THREE.MeshStandardMaterial({ color: 0x35373b, roughness: 0.9 })
-  );
-  pad.rotation.x = -Math.PI / 2;
-  pad.position.y = 0.16;
-  g.add(pad);
+    const pad = new THREE.Mesh(
+      new THREE.PlaneGeometry(34, 26),
+      new THREE.MeshStandardMaterial({ color: 0x35373b, roughness: 0.9 })
+    );
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.y = 0.16;
+    g.add(pad);
 
-  // Вывеска «БАРАНОВИЧСКИЙ ГОВД • УЛ. ЧКАЛОВА, 5»
-  const c = document.createElement('canvas');
-  c.width = 512; c.height = 128;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#12223d';
-  ctx.fillRect(0, 0, 512, 128);
-  ctx.strokeStyle = '#ffd54f';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(4, 4, 504, 120);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 34px Segoe UI, Arial';
-  ctx.textAlign = 'center';
-  ctx.fillText('БАРАНОВИЧСКИЙ ГОВД', 256, 58);
-  ctx.fillStyle = '#ffd54f';
-  ctx.font = 'bold 22px Segoe UI, Arial';
-  ctx.fillText('ул. Чкалова, 5 • 102', 256, 98);
-  const signTex = new THREE.CanvasTexture(c);
-  signTex.colorSpace = THREE.SRGBColorSpace;
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#12223d';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#ffd54f';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(4, 4, 504, 120);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 30px Segoe UI, Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText('МИЛИЦИЯ • ГОВД 102', 256, 54);
+    ctx.fillStyle = '#ffd54f';
+    ctx.font = 'bold 20px Segoe UI, Arial';
+    ctx.fillText(st.name, 256, 94);
+    const signTex = new THREE.CanvasTexture(c);
+    signTex.colorSpace = THREE.SRGBColorSpace;
 
-  const signBoard = new THREE.Mesh(
-    new THREE.BoxGeometry(8.5, 2.2, 0.25),
-    new THREE.MeshBasicMaterial({ map: signTex })
-  );
-  signBoard.position.set(0, 5.2, -11);
-  g.add(signBoard);
+    const signBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(8.5, 2.2, 0.25),
+      new THREE.MeshBasicMaterial({ map: signTex })
+    );
+    signBoard.position.set(0, 5.2, -11);
+    g.add(signBoard);
 
-  // Опоры для вывески и шлагбаум
-  const postMat = new THREE.MeshStandardMaterial({ color: 0x454a50, metalness: 0.5, roughness: 0.4 });
-  for (const sx of [-3.8, 3.8]) {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 5.2, 8), postMat);
-    post.position.set(sx, 2.6, -11);
-    g.add(post);
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x454a50, metalness: 0.5, roughness: 0.4 });
+    for (const sx of [-3.8, 3.8]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 5.2, 8), postMat);
+      post.position.set(sx, 2.6, -11);
+      g.add(post);
+    }
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.12, 0.12), new THREE.MeshBasicMaterial({ color: 0xd32f2f }));
+    bar.position.set(0, 1.1, 10);
+    g.add(bar);
+
+    group.add(g);
   }
-  const bar = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.12, 0.12), new THREE.MeshBasicMaterial({ color: 0xd32f2f }));
-  bar.position.set(0, 1.1, 10);
-  g.add(bar);
-
-  group.add(g);
 }
 
 // Процедурная текстура травы/земли, чтобы не была одним цветом
@@ -546,8 +606,10 @@ export function buildCity(map) {
   const flatMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.05 });
   const facadeTex = makeFacadeTexture();
   const buildingMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: facadeTex, roughness: 0.72, metalness: 0.08 });
+  const waterMat = makeWaterMaterial();
 
   const ground = new Layer(flatMat, false, false);
+  const waterLayer = new Layer(waterMat, false, false);
   const roads = new Layer(flatMat, false, false);
   const structures = new Layer(flatMat, false, false);
   const buildings = new Layer(buildingMat, false, false);
@@ -567,10 +629,10 @@ export function buildCity(map) {
     flatPolygon(ground.bucket(pts[0], pts[1]), pts, 0.02 + kind * 0.003, rgb(GREEN_COLORS[kind] ?? GREEN_COLORS[0], 0.04, pts[0]));
   }
   const waterColor = rgb(0x2d6294);
-  for (const w of map.water) flatPolygon(ground.bucket(w[0], w[1]), w, 0.05, waterColor);
+  for (const w of map.water) flatPolygon(waterLayer.bucket(w[0], w[1]), w, 0.07, waterColor);
   for (const w of map.waterways) {
     const width = w[0], pts = w.slice(1);
-    ribbon(ground.bucket(pts[0], pts[1]), pts, -width / 2, width / 2, 0.05, waterColor);
+    ribbon(waterLayer.bucket(pts[0], pts[1]), pts, -width / 2, width / 2, 0.07, waterColor);
   }
 
   // Дороги и мосты
@@ -687,10 +749,12 @@ export function buildCity(map) {
   }
 
   ground.addTo(group);
+  waterLayer.addTo(group);
   roads.addTo(group);
   structures.addTo(group);
   buildings.addTo(group);
   buildProps(map, group);
   buildGOVDLandmark(group);
+  group.userData.waterMaterial = waterMat;
   return group;
 }

@@ -53,7 +53,7 @@ export class MapRenderer {
     g.setLineDash([]);
   }
 
-  drawMinimap(ctx, x, z, yaw, zoom = 1.4) {
+  drawMinimap(ctx, x, z, yaw, zoom = 1.4, target = null) {
     const c = ctx.canvas, S = c.width;
     ctx.save();
     ctx.fillStyle = '#7c8a5a';
@@ -64,6 +64,15 @@ export class MapRenderer {
     ctx.rotate(Math.PI + yaw);
     ctx.scale(zoom, zoom);
     ctx.drawImage(this.canvas, -this.px(x), -this.pz(z));
+    if (target) {
+      ctx.fillStyle = '#00e676';
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2 / zoom;
+      ctx.beginPath();
+      ctx.arc(this.px(target.x) - this.px(x), this.pz(target.z) - this.pz(z), 5.5 / zoom, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
     ctx.restore();
     // стрелка игрока
     ctx.save();
@@ -83,11 +92,18 @@ export class MapRenderer {
       g.lineWidth = 4; g.strokeStyle = 'rgba(0,0,0,.6)'; g.strokeText(name, this.px(px), this.pz(pz));
       g.fillStyle = '#fff'; g.fillText(name, this.px(px), this.pz(pz));
     }
-    // Метка Барановичского ГОВД (ул. Чкалова, 5)
-    const gx = this.px(642.8), gz = this.pz(161.5);
-    g.fillStyle = '#2979ff'; g.strokeStyle = '#fff'; g.lineWidth = 2;
-    g.beginPath(); g.arc(gx, gz, 7, 0, Math.PI * 2); g.fill(); g.stroke();
-    g.fillStyle = '#ffd54f'; g.fillText('ГОВД (Чкалова, 5)', gx, gz - 12);
+    // Метки отделений ГОВД / Милиции
+    const govds = [
+      ['ГОВД (Чкалова, 5)', 642.8, 161.5],
+      ['ГОВД (Вокзал)', 280.0, 950.0],
+      ['ГОВД (Северный)', -950.0, -1350.0],
+    ];
+    for (const [label, gx0, gz0] of govds) {
+      const gx = this.px(gx0), gz = this.pz(gz0);
+      g.fillStyle = '#2979ff'; g.strokeStyle = '#fff'; g.lineWidth = 2;
+      g.beginPath(); g.arc(gx, gz, 7, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.fillStyle = '#ffd54f'; g.fillText(label, gx, gz - 12);
+    }
     g.fillStyle = '#ff1744'; g.strokeStyle = '#fff'; g.lineWidth = 3;
     g.beginPath(); g.arc(this.px(x), this.pz(z), 9, 0, Math.PI * 2); g.fill(); g.stroke();
     g.font = 'bold 40px Segoe UI, Arial'; g.textAlign = 'left';

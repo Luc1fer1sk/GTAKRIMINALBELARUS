@@ -411,6 +411,9 @@ export class Player {
       this.vy -= 18 * dt;
       this.y += this.vy * dt;
       if (this.y <= floorY) {
+        if (this.vy < -10) {
+          this.hp = Math.max(0, this.hp - Math.round((-this.vy - 9) * 5));
+        }
         this.y = floorY;
         this.vy = 0;
         this.grounded = true;

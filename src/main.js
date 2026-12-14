@@ -1,11 +1,13 @@
 import * as THREE from 'three';
-import { buildCity, GOVD_POS } from './world/cityBuilder.js';
+import { buildCity, GOVD_STATIONS } from './world/cityBuilder.js';
 import { CityIndex } from './world/cityIndex.js';
 import { Car } from './entities/car.js';
 import { Player } from './entities/player.js';
-import { spawnCityNPCs, NPC } from './entities/npc.js';
+import { spawnCityNPCs, updateNPCSocialAndCrowd, NPC } from './entities/npc.js';
 import { spawnSpecialVehicles, dispatchService, updateTrafficAI, resolveCollisions } from './world/traffic.js';
 import { TrafficLights } from './world/trafficLights.js';
+import { EffectsSystem } from './world/effects.js';
+import { TaxiJob } from './world/jobs.js';
 import { MapRenderer } from './ui/map.js';
 import { DialogUI } from './ui/dialog.js';
 import { playToiletCutscene } from './cutscene/toiletCutscene.js';
@@ -99,11 +101,14 @@ async function main() {
   $('loading-text').textContent = `Строим город: ${map.buildings.length} зданий, ${map.roads.length} улиц...`;
   $('loading-bar').style.width = '75%';
   await nextFrame();
-  scene.add(buildCity(map));
+  const cityGroup = buildCity(map);
+  scene.add(cityGroup);
   $('loading-bar').style.width = '90%';
   await nextFrame();
   const index = new CityIndex(map);
   const trafficLights = new TrafficLights(scene, index);
+  const effects = new EffectsSystem(scene);
+  const taxi = new TaxiJob(scene, index);
   const mapRenderer = new MapRenderer(map);
   $('loading-bar').style.width = '100%';
 
@@ -113,33 +118,63 @@ async function main() {
   const cars = [];
   const sfx = Math.sin(sh), sfz = Math.cos(sh);
   cars.push(new Car(scene, sx - sfz * 2.5, sz + sfx * 2.5, sh, 0xf5f5f5, 'civil', false));
-  // Дежурная машина милиции у Барановичского ГОВД (ул. Чкалова, 5)
-  cars.push(new Car(scene, GOVD_POS.x + 8, GOVD_POS.z + 6, 0, undefined, 'police', false));
   player.x = sx + sfz * 5; player.z = sz - sfx * 5; player.heading = sh;
   for (const p of index.parkingSpots(200, 42)) cars.push(new Car(scene, p.x, p.z, p.heading, undefined, Math.random() < 0.25 ? 'suv' : 'civil', false));
   cars.push(...spawnSpecialVehicles(scene, index, sx, sz));
   const npcs = spawnCityNPCs(scene, index, sx, sz);
-  // Дежурный милиционер у входа в ГОВД
-  npcs.push(new NPC(scene, GOVD_POS.x, GOVD_POS.z - 6, 'police'));
+  // Дежурные машины и сотрудники у всех 3 отделений ГОВД
+  for (const st of GOVD_STATIONS) {
+    cars.push(new Car(scene, st.x + 8, st.z + 6, 0, undefined, 'police', false));
+    npcs.push(new NPC(scene, st.x, st.z - 6, 'police'));
+  }
 
-  // ---------- Розыск, диалоги, задержание в ГОВД и вызов служб ----------
+  // ---------- Розыск, диалоги, задержание в ближайшем ГОВД и вызов служб ----------
   let wanted = 0;
   let arrestCooldown = 0;
+  let gaiCooldown = 0;
+  let opgTimer = 25;
   let toastText = '';
   let toastTimer = 0;
   const showToast = (msg, sec = 3.0) => { toastText = msg; toastTimer = sec; };
 
+  function handleCarExplosion(car) {
+    shake = 1.0;
+    const p = activePos();
+    const d = Math.hypot(p.x - car.x, p.z - car.z);
+    if (d < 10) {
+      player.hp = Math.max(0, player.hp - Math.round((10 - d) * 8));
+    }
+    if (car === currentCar) {
+      player.x = car.x + 2.2;
+      player.z = car.z + 2.2;
+      currentCar = null;
+      player.setVisible(true);
+    }
+    for (const n of npcs) {
+      const dn = Math.hypot(n.x - car.x, n.z - car.z);
+      if (dn < 10) n.knockDown((n.x - car.x) * 2, (n.z - car.z) * 2);
+    }
+    gameState.addWanted(1);
+    showToast('ВЗРЫВ ДВИГАТЕЛЯ! Вызывайте МЧС (3)!', 4);
+  }
+
   function sendToGOVD(fine) {
+    const p = activePos();
+    let nearestSt = GOVD_STATIONS[0], bestD = Infinity;
+    for (const st of GOVD_STATIONS) {
+      const d = Math.hypot(st.x - p.x, st.z - p.z);
+      if (d < bestD) { bestD = d; nearestSt = st; }
+    }
     player.money = Math.max(0, player.money - fine);
     wanted = 0;
     currentCar = null;
     player.setVisible(true);
-    player.x = GOVD_POS.x;
+    player.x = nearestSt.x;
     player.y = 0;
-    player.z = GOVD_POS.z + 5;
+    player.z = nearestSt.z + 5;
     player.vx = 0; player.vz = 0;
     arrestCooldown = 8;
-    showToast(`Доставлен в Барановичский ГОВД (ул. Чкалова, 5). Штраф: ${fine} BYN`, 4.5);
+    showToast(`Доставлен в ${nearestSt.name}. Штраф: ${fine} BYN`, 4.5);
   }
 
   const gameState = {
@@ -168,6 +203,14 @@ async function main() {
 
     keys.add(e.code);
     if (e.code === 'KeyF' && !paused) toggleCar();
+    if (e.code === 'KeyT' && !paused && currentCar) {
+      if (taxi.active) {
+        taxi.cancel();
+        showToast('Заказ такси отменён');
+      } else if (taxi.start(currentCar.x, currentCar.z)) {
+        showToast(`Такси: отвези пассажира на ${taxi.targetName} (+${taxi.reward} BYN)`, 4.5);
+      }
+    }
     if (e.code === 'KeyE' && !paused && !currentCar) {
       const npc = nearestNPC(3.8);
       if (npc) dialog.open(npc);
@@ -284,7 +327,7 @@ async function main() {
       player.setVisible(true);
     } else {
       const c = nearestCar(4.2);
-      if (c) {
+      if (c && !c.exploded) {
         if (c.isTraffic) {
           c.isTraffic = false;
           c.dispatchTarget = null;
@@ -323,22 +366,58 @@ async function main() {
     };
 
     if (!paused && !dialog.isOpen) {
+      if (cityGroup.userData.waterMaterial) {
+        cityGroup.userData.waterMaterial.uniforms.uTime.value = clock.elapsedTime;
+      }
       trafficLights.update(clock.elapsedTime);
+      effects.update(dt);
       if (arrestCooldown > 0) arrestCooldown -= dt;
+      if (gaiCooldown > 0) gaiCooldown -= dt;
 
-      if (currentCar) currentCar.update(dt, input, index);
+      if (currentCar) currentCar.update(dt, input, index, effects, handleCarExplosion);
       else player.update(dt, input, camYaw, index);
 
-      // Прочие машины: трафик и физика столкновений
+      // Прочие машины: трафик, дым/огонь и физика столкновений
       for (const c of cars) {
-        if (c !== currentCar && !c.isTraffic && (Math.abs(c.vx) + Math.abs(c.vz) > 0.01 || c.y > 0.1)) {
-          c.update(dt, null, index);
+        if (c !== currentCar && !c.isTraffic && (Math.abs(c.vx) + Math.abs(c.vz) > 0.01 || c.y > 0.1 || c.damage >= 55)) {
+          c.update(dt, null, index, effects, handleCarExplosion);
         }
       }
       const targetPos = activePos();
-      updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, npcs, wanted, trafficLights);
+      updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, npcs, wanted, trafficLights, effects, handleCarExplosion);
+      updateNPCSocialAndCrowd(npcs, index, targetPos.x, targetPos.z);
       for (const n of npcs) n.update(dt, index, targetPos, wanted);
-      resolveCollisions(cars, currentCar, npcs, player, (dv) => gameState.addWanted(dv));
+      resolveCollisions(cars, currentCar, npcs, player, (dv) => gameState.addWanted(dv), effects);
+
+      // ГАИ следит за скоростью (> 90 км/ч) и красным светом рядом с патрулём!
+      if (currentCar && gaiCooldown <= 0) {
+        const kmh = Math.abs(currentCar.speed) * 3.6;
+        if (kmh > 90) {
+          for (const c of cars) {
+            if (c !== currentCar && c.type === 'police' && !c.exploded && Math.hypot(c.x - currentCar.x, c.z - currentCar.z) < 48) {
+              gaiCooldown = 8;
+              gameState.addWanted(1);
+              showToast(`ГАИ зафиксировало превышение (${Math.round(kmh)} км/ч)! +1 ★`, 3.5);
+              break;
+            }
+          }
+        }
+      }
+
+      // Такси и доход от ОПГ
+      taxi.update(dt, currentCar, player, (rew, nm) => {
+        showToast(`Пассажир доставлен на ${nm}! +${rew} BYN`, 4);
+      });
+      opgTimer -= dt;
+      if (opgTimer <= 0) {
+        opgTimer = 25;
+        const opgCount = npcs.filter((n) => n.inOPG).length;
+        if (opgCount > 0) {
+          const share = opgCount * 15;
+          player.money += share;
+          showToast(`ОПГ «Барановичи» (${opgCount} чел.) принесла долю: +${share} BYN`, 3.5);
+        }
+      }
 
       // Проверка задержания милицией (когда мент рядом, а игрок не гонит быстро)
       if (wanted > 0 && arrestCooldown <= 0 && (!currentCar || Math.abs(currentCar.speed) < 3.5)) {
@@ -359,7 +438,10 @@ async function main() {
         showToast('Данил очнулся в Барановичах (100 HP)', 4);
       }
 
-      if (currentCar && currentCar.crash > 6) shake = Math.min(1, currentCar.crash / 25);
+      if (currentCar && currentCar.crash > 6) {
+        shake = Math.min(1, currentCar.crash / 25);
+        if (currentCar.crash > 11) player.hp = Math.max(0, player.hp - Math.round((currentCar.crash - 9) * 1.4));
+      }
     }
 
     // камера и позиция игрока/машины (учитывая высоту на мосту)
@@ -400,7 +482,7 @@ async function main() {
 
     // HUD
     if (!paused || dialog.isOpen) {
-      mapRenderer.drawMinimap(mini, target.x, target.z, camYaw);
+      mapRenderer.drawMinimap(mini, target.x, target.z, camYaw, 1.4, taxi.active ? { x: taxi.targetX, z: taxi.targetZ } : null);
       if (toastTimer > 0) toastTimer -= dt;
       hudTimer -= dt;
       if (hudTimer <= 0) {
