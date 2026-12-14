@@ -46,7 +46,7 @@ async function main() {
   // ---------- Рендер ----------
   const canvas = $('game');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -55,7 +55,7 @@ async function main() {
   const scene = new THREE.Scene();
   const SKY = 0xb8d4eb;
   scene.background = new THREE.Color(SKY);
-  scene.fog = new THREE.Fog(SKY, 320, 1850);
+  scene.fog = new THREE.Fog(SKY, 450, 2200);
 
   // Реалистичное градиентное небо (скайдом) + карта отражений (PMREM) для PBR
   const skyGeo = new THREE.SphereGeometry(2200, 24, 16);
@@ -95,10 +95,13 @@ async function main() {
   scene.add(sun);
   scene.add(sun.target);
 
-  // Постобработка (Bloom на фарах/мигалках/огне + ACES OutputPass)
+  // Постобработка (Bloom на половинном разрешении для 60 FPS + ACES OutputPass)
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.32, 0.55, 0.88);
+  const bloom = new UnrealBloomPass(
+    new THREE.Vector2(Math.floor(window.innerWidth / 2), Math.floor(window.innerHeight / 2)),
+    0.26, 0.50, 0.90
+  );
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
@@ -457,7 +460,8 @@ async function main() {
       if (cityGroup.userData.waterMaterial) {
         cityGroup.userData.waterMaterial.uniforms.uTime.value = clock.elapsedTime;
       }
-      trafficLights.update(clock.elapsedTime);
+      const pNow = activePos();
+      trafficLights.update(clock.elapsedTime, pNow.x, pNow.z);
       trains.update(dt, currentCar, player);
       effects.update(dt);
       if (arrestCooldown > 0) arrestCooldown -= dt;

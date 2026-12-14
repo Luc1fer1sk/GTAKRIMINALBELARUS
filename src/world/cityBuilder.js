@@ -1,7 +1,7 @@
 // Строит реалистичный 3D-город из карты (public/maps/*.json)
 import * as THREE from 'three';
 
-const CHUNK = 400; // размер чанка в метрах
+const CHUNK = 900; // крупный чанк: в 4-5 раз меньше draw calls при том же отсечении камерой
 
 const BUILDING_COLORS = [
   [0xe8dcc0, 0xd9c7a3, 0xf0e6d2, 0xc9b79c, 0xb5a58a], // 0 частный дом

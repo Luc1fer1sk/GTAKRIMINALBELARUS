@@ -146,7 +146,7 @@ export function updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, n
       }
     }
 
-    // Проверка препятствия (машины впереди по курсу в 11м, игнорируя встречку на соседней полосе)
+    // Проверка препятствия (машины и пешеходы впереди по курсу)
     if (!mustStop) {
       const fx = Math.sin(c.heading), fz = Math.cos(c.heading);
       for (const other of cars) {
@@ -160,6 +160,20 @@ export function updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, n
         if (fwdDot > 2.2 && sideDot < (sameDir < -0.3 ? 1.1 : 2.1)) {
           mustStop = true;
           break;
+        }
+      }
+      // Тормозим перед пешеходами на дороге (если это не погоня)
+      if (!mustStop && !(c.type === 'police' && wantedLevel > 0)) {
+        for (const n of npcs) {
+          if (n.knockedTimer > 0) continue;
+          const dx = n.x - c.x, dz = n.z - c.z;
+          if (dx * dx + dz * dz > 8 * 8) continue;
+          const fwdDot = dx * fx + dz * fz;
+          const sideDot = Math.abs(dx * fz - dz * fx);
+          if (fwdDot > 1.8 && sideDot < 1.6) {
+            mustStop = true;
+            break;
+          }
         }
       }
     }
@@ -242,11 +256,11 @@ export function resolveCollisions(cars, currentCar, npcs, player, onCrime, effec
     }
   }
 
+  const nearNpcs = npcs.filter((n) => n.knockedTimer <= 0 && Math.abs(n.x - px) < 180 && Math.abs(n.z - pz) < 180);
   for (const c of nearCars) {
     const spd = Math.hypot(c.vx, c.vz);
     if (spd < 1.5) continue;
-    for (const n of npcs) {
-      if (n.knockedTimer > 0) continue;
+    for (const n of nearNpcs) {
       const dx = n.x - c.x, dz = n.z - c.z;
       const minD = c.radius + n.radius;
       if (dx * dx + dz * dz < minD * minD && Math.abs(c.y - n.y) < 2) {

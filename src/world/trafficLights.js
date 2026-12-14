@@ -56,6 +56,18 @@ export class TrafficLights {
         scene.add(g);
       }
 
+      // Пешеходная «зебра» на перекрёстке
+      const zebraMat = new THREE.MeshBasicMaterial({ color: 0xf0f0f0 });
+      const stripeGeo = new THREE.PlaneGeometry(0.6, 2.8);
+      for (let s = -4.2; s <= 4.2; s += 1.4) {
+        const z1 = new THREE.Mesh(stripeGeo, zebraMat);
+        z1.rotation.x = -Math.PI / 2;
+        z1.position.set(node.x + s, 0.165, node.z + 8.5);
+        const z2 = z1.clone();
+        z2.position.set(node.x + s, 0.165, node.z - 8.5);
+        scene.add(z1, z2);
+      }
+
       this.intersections.push({
         x: node.x,
         z: node.z,
@@ -70,8 +82,9 @@ export class TrafficLights {
     }
   }
 
-  update(timeSec) {
+  update(timeSec, px = 0, pz = 0) {
     for (const it of this.intersections) {
+      if (Math.abs(it.x - px) > 450 || Math.abs(it.z - pz) > 450) continue;
       const cyc = (timeSec + it.phaseOffset) % 24;
       if (cyc < 10) {
         it.nsState = 'green'; it.ewState = 'red';
