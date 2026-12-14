@@ -33,8 +33,8 @@ export function spawnSpecialVehicles(scene, index, cx, cz) {
   const nearNodes = cachedGraph.filter((n) => Math.hypot(n.x - cx, n.z - cz) < 750);
 
   const types = ['civil', 'suv', 'van', 'police', 'civil', 'suv', 'ambulance', 'civil', 'fire', 'police', 'van', 'civil'];
-  for (let i = 0; i < Math.min(55, nearNodes.length); i++) {
-    const node = nearNodes[Math.floor((i * 11) % nearNodes.length)];
+  for (let i = 0; i < Math.min(95, nearNodes.length); i++) {
+    const node = nearNodes[Math.floor((i * 7) % nearNodes.length)];
     const edge = node.edges[0];
     const dx = edge.to.x - node.x, dz = edge.to.z - node.z;
     const l = Math.hypot(dx, dz) || 1;
@@ -84,12 +84,12 @@ export function updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, n
   for (const c of cars) {
     if (c === currentCar || !c.isTraffic) continue;
 
-    // Если машина трафика уехала дальше 700м — возвращаем на дорогу на безопасной дистанции (220..480м), не перед носом
-    if (!c.dispatchTarget && !c.exploded && Math.hypot(c.x - targetPos.x, c.z - targetPos.z) > 700 && cachedGraph && cachedGraph.length) {
+    // Если машина трафика уехала дальше 460м — возвращаем на дорогу на безопасной дистанции (180..360м)
+    if (!c.dispatchTarget && !c.exploded && Math.hypot(c.x - targetPos.x, c.z - targetPos.z) > 460 && cachedGraph && cachedGraph.length) {
       for (let tries = 0; tries < 8; tries++) {
         const node = cachedGraph[Math.floor(Math.random() * cachedGraph.length)];
         const d = Math.hypot(node.x - targetPos.x, node.z - targetPos.z);
-        if (d > 220 && d < 480) {
+        if (d > 180 && d < 360) {
           const edge = node.edges[0];
           c.x = node.x; c.z = node.z;
           c.vx = 0; c.vz = 0;

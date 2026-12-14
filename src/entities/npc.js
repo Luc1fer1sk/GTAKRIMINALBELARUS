@@ -281,10 +281,10 @@ export class NPC {
 export function updateNPCSocialAndCrowd(npcs, index, px, pz, cars = [], wanted = 0, playerHp = 100) {
   for (const n of npcs) {
     if (n.inOPG || n.talking) continue;
-    if (Math.hypot(n.x - px, n.z - pz) > 420) {
-      // Переносим далеко (180..320м), чтобы никогда не появлялись перед носом
+    if (Math.hypot(n.x - px, n.z - pz) > 280) {
+      // Переносим на безопасную дистанцию (140..250м) вне проезжей части
       const ang = Math.random() * Math.PI * 2;
-      const dist = 180 + Math.random() * 140;
+      const dist = 140 + Math.random() * 110;
       const res = index.resolveCircle(px + Math.cos(ang) * dist, pz + Math.sin(ang) * dist, 0.8);
       if (!index.isOnRoadOrRail(res.x, res.z, 1.5)) {
         n.x = res.x; n.z = res.z;
@@ -386,8 +386,8 @@ export function spawnCityNPCs(scene, index, cx, cz) {
   }
 
   const roles = ['civil', 'civil', 'civil', 'civil', 'civil', 'police', 'medic', 'fire'];
-  const spots = index.parkingSpots(180, 555).filter((p) => Math.hypot(p.x - cx, p.z - cz) < 420);
-  for (let i = 0; i < Math.min(78, spots.length); i++) {
+  const spots = index.parkingSpots(260, 555).filter((p) => Math.hypot(p.x - cx, p.z - cz) < 480);
+  for (let i = 0; i < Math.min(143, spots.length); i++) {
     const sp = spots[i];
     const sideX = Math.cos(sp.heading) * 2.1;
     const sideZ = -Math.sin(sp.heading) * 2.1;
