@@ -1,5 +1,20 @@
-// Реалистичные PBR-машины (Седан, Джип, Маршрутка, Милиция, Скорая, МЧС) + водитель внутри + физика двигателя/КПП
+// Реалистичные .glb машины (GLTFLoader) + водитель внутри + физика двигателя/КПП
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+
+const CAR_TYPES = ['civil', 'suv', 'van', 'police', 'ambulance', 'fire'];
+const GLB_CACHE = {};
+
+export async function preloadCarModels() {
+  const loader = new GLTFLoader();
+  const base = import.meta.env.BASE_URL + 'models/cars/';
+  await Promise.all(CAR_TYPES.map((type) => new Promise((resolve) => {
+    loader.load(`${base}${type}.glb`, (gltf) => {
+      GLB_CACHE[type] = gltf.scene;
+      resolve();
+    }, undefined, () => resolve());
+  })));
+}
 
 const CAR_COLORS = [0xf0f2f5, 0xb71c1c, 0x1565c0, 0x2e7d32, 0xf9a825, 0x263238, 0x5d4037, 0x607d8b, 0x311b92, 0xc62828, 0x1c1e22];
 
@@ -104,6 +119,64 @@ export function makeCarModel(color, type = 'civil', hasDriver = true) {
   const chassis = new THREE.Group();
   root.add(chassis);
 
+  const driver = makeDriverInSeat(type);
+  driver.visible = hasDriver;
+  chassis.add(driver);
+  root.userData.driver = driver;
+  root.userData.chassis = chassis;
+
+  const rWheel = (type === 'suv' || type === 'fire') ? 0.39 : 0.35;
+  root.userData.wheelR = rWheel;
+
+  // Если .glb модель загружена — используем её!
+  if (GLB_CACHE[type]) {
+    const glb = GLB_CACHE[type].clone(true);
+    const wheelGroups = { WheelFL: null, WheelFR: null, WheelRL: null, WheelRR: null };
+    const wheelKeys = Object.keys(wheelGroups);
+    const tails = [];
+    const sirens = [];
+    let bodyMat = null;
+
+    const children = [...glb.children];
+    for (const child of children) {
+      if (child.material) child.material = child.material.clone();
+      const nm = child.name;
+      if (nm === 'Body') {
+        bodyMat = child.material;
+        if (type === 'civil' || type === 'suv') {
+          bodyMat.color.setHex(color);
+        }
+        chassis.add(child);
+      } else if (nm === 'TailL' || nm === 'TailR') {
+        tails.push(child);
+        chassis.add(child);
+      } else if (nm === 'Siren0' || nm === 'Siren1') {
+        sirens.push(child);
+        chassis.add(child);
+      } else {
+        const wKey = wheelKeys.find((k) => nm === k || nm === `${k}_Rim`);
+        if (wKey) {
+          if (!wheelGroups[wKey]) {
+            const pivot = new THREE.Group();
+            pivot.position.copy(child.position);
+            root.add(pivot);
+            wheelGroups[wKey] = pivot;
+          }
+          child.position.set(0, 0, 0);
+          wheelGroups[wKey].add(child);
+        } else {
+          chassis.add(child);
+        }
+      }
+    }
+
+    root.userData.bodyMat = bodyMat;
+    root.userData.tails = tails.length ? tails : null;
+    root.userData.sirens = sirens.length ? sirens : null;
+    root.userData.wheels = wheelKeys.map((k) => wheelGroups[k]).filter(Boolean);
+    return root;
+  }
+
   const bodyColor = type === 'police' ? 0xf4f7fa
     : type === 'ambulance' ? 0xfafafa
     : type === 'fire' ? 0xc62828
@@ -122,11 +195,6 @@ export function makeCarModel(color, type = 'civil', hasDriver = true) {
 
   const body = new THREE.Mesh(getBodyGeo(type), bodyMat);
   chassis.add(body);
-
-  // Водитель в салоне
-  const driver = makeDriverInSeat(type);
-  driver.visible = hasDriver;
-  chassis.add(driver);
 
   const isTall = type === 'ambulance' || type === 'van' || type === 'fire';
   const isFire = type === 'fire';
@@ -207,7 +275,6 @@ export function makeCarModel(color, type = 'civil', hasDriver = true) {
   }
 
   // Колёса с литыми дисками
-  const rWheel = type === 'suv' || type === 'fire' ? 0.39 : 0.35;
   const wheelGeo = new THREE.CylinderGeometry(rWheel, rWheel, 0.27, 20);
   wheelGeo.rotateZ(Math.PI / 2);
   const rimGeo = new THREE.CylinderGeometry(rWheel * 0.62, rWheel * 0.62, 0.285, 12);

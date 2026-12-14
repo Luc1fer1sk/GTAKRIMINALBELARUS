@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { buildCity, GOVD_STATIONS } from './world/cityBuilder.js';
 import { CityIndex } from './world/cityIndex.js';
-import { Car } from './entities/car.js';
+import { Car, preloadCarModels } from './entities/car.js';
 import { Player } from './entities/player.js';
 import { spawnCityNPCs, updateNPCSocialAndCrowd, NPC } from './entities/npc.js';
 import { spawnSpecialVehicles, dispatchService, updateTrafficAI, resolveCollisions } from './world/traffic.js';
@@ -109,9 +109,9 @@ async function main() {
     composer.setSize(window.innerWidth, window.innerHeight);
   });
 
-  // ---------- Город ----------
-  $('loading-text').textContent = 'Загрузка карты Барановичей...';
-  const map = await loadMap(MAP_URL);
+  // ---------- Город и .glb модели машин ----------
+  $('loading-text').textContent = 'Загрузка карты и 3D-моделей (.glb) Барановичей...';
+  const [map] = await Promise.all([loadMap(MAP_URL), preloadCarModels()]);
   $('loading-text').textContent = `Строим город: ${map.buildings.length} зданий, ${map.roads.length} улиц...`;
   $('loading-bar').style.width = '75%';
   await nextFrame();
