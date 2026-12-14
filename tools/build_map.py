@@ -175,7 +175,9 @@ def main():
             code, width = ROAD_TYPES[hw]
             lanes = parse_float(t.get("lanes"))
             if lanes and code <= 3:
-                width = max(width, lanes * 3.5)
+                width = round(max(3.8, lanes * 3.5), 1)
+            elif t.get("oneway") == "yes" and code >= 2:
+                width = min(width, 4.5)
             pts = flat(geom)
             if len(pts) < 4:
                 continue

@@ -162,7 +162,7 @@ function ribbon(bucket, pts, offset0, offset1, y, color, heights = null) {
     if (i > 0 && i < n - 1) {
       const dx = x - pts[2 * i - 2], dz = z - pts[2 * i - 1]; const l = Math.hypot(dx, dz) || 1;
       const cos = (dx / l) * tx + (dz / l) * tz;
-      miter = Math.min(1 / Math.max(cos, 0.35), 2.5);
+      miter = Math.min(1 / Math.max(cos, 0.5), 1.6);
     }
     const nx = -tz * miter, nz = tx * miter;
     L.push([x + nx * offset0, yi, z + nz * offset0]);
@@ -256,17 +256,21 @@ function buildBridge(roadsBucket, structBucket, pts, width, baseY) {
   }
 }
 
-function dashes(bucket, pts, y, color, dash = 3.2, gap = 6.5, halfW = 0.11) {
+function dashes(bucket, pts, y, color, offset = 0, dash = 3.2, gap = 6.5, halfW = 0.10) {
   let carry = 0;
   for (let i = 0; i < pts.length - 2; i += 2) {
     const x0 = pts[i], z0 = pts[i + 1], x1 = pts[i + 2], z1 = pts[i + 3];
     const len = Math.hypot(x1 - x0, z1 - z0);
     if (len < 0.01) continue;
-    const dx = (x1 - x0) / len, dz = (z1 - z0) / len, nx = -dz * halfW, nz = dx * halfW;
+    const dx = (x1 - x0) / len, dz = (z1 - z0) / len;
+    const perpX = -dz, perpZ = dx;
+    const nx = perpX * halfW, nz = perpZ * halfW;
+    const ox = perpX * offset, oz = perpZ * offset;
     let s = carry;
     while (s < len) {
       const e = Math.min(s + dash, len);
-      const ax = x0 + dx * s, az = z0 + dz * s, bx = x0 + dx * e, bz = z0 + dz * e;
+      const ax = x0 + dx * s + ox, az = z0 + dz * s + oz;
+      const bx = x0 + dx * e + ox, bz = z0 + dz * e + oz;
       bucket.quad([ax + nx, y, az + nz], [ax - nx, y, az - nz], [bx - nx, y, bz - nz], [bx + nx, y, bz + nz], UP, color);
       s += dash + gap;
     }
@@ -826,7 +830,19 @@ export function buildCity(map, index = null) {
       ribbon(b, pts, -width / 2 - 1.6, width / 2 + 1.6, ROAD_Y[code] - 0.04, rgb(0x88847d));
     }
     ribbon(b, pts, -width / 2, width / 2, ROAD_Y[code], rgb(ROAD_COLORS[code]));
-    if (code <= 2) dashes(b, pts, ROAD_Y[code] + 0.02, markColor);
+    if (code <= 2 && width >= 5.5) {
+      const markY = ROAD_Y[code] + 0.025;
+      if (width >= 11.5) {
+        // Многополосная дорога (4+ полос): двойная сплошная по центру + прерывистые по полосам
+        ribbon(b, pts, -0.22, -0.06, markY, markColor);
+        ribbon(b, pts, 0.06, 0.22, markY, markColor);
+        dashes(b, pts, markY, markColor, -width * 0.25);
+        dashes(b, pts, markY, markColor, width * 0.25);
+      } else {
+        // Обычная 2-полосная дорога
+        dashes(b, pts, markY, markColor, 0);
+      }
+    }
   }
 
   // Железная дорога со шпалами (Барановичи — крупный ж/д узел!)
