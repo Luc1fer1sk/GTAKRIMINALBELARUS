@@ -130,13 +130,18 @@ function toVec2List(pts) {
   return out;
 }
 
-function flatPolygon(bucket, pts, y, color) {
+function flatPolygon(bucket, pts, y, color, uvScale = 0) {
   const contour = toVec2List(pts);
   let tris;
   try { tris = THREE.ShapeUtils.triangulateShape(contour, []); } catch { return; }
   for (const t of tris) {
     const a = contour[t[0]], b = contour[t[1]], c = contour[t[2]];
-    bucket.tri([a.x, y, a.y], [b.x, y, b.y], [c.x, y, c.y], UP, color);
+    if (uvScale > 0) {
+      bucket.tri([a.x, y, a.y], [b.x, y, b.y], [c.x, y, c.y], UP, color,
+        [a.x * uvScale, a.y * uvScale], [b.x * uvScale, b.y * uvScale], [c.x * uvScale, c.y * uvScale]);
+    } else {
+      bucket.tri([a.x, y, a.y], [b.x, y, b.y], [c.x, y, c.y], UP, color);
+    }
   }
 }
 
@@ -919,7 +924,9 @@ export function buildCity(map, index = null) {
 
   const waterMat = makeWaterMaterial();
 
-  const ground = new Layer(flatMat, false, false);
+  const grassTex = makeGroundTexture();
+  const parkMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: grassTex, roughness: 0.92, metalness: 0.02 });
+  const ground = new Layer(parkMat, false, false);
   const waterLayer = new Layer(waterMat, false, false);
   const roads = new Layer(roadMat, false, false);
   const structures = new Layer(flatMat, false, false);
@@ -935,10 +942,10 @@ export function buildCity(map, index = null) {
   groundMesh.name = 'ground';
   group.add(groundMesh);
 
-  // Зелень, вода
+  // Зелень (с реальной текстурой травы Poly Haven) и вода
   for (const g of map.green) {
     const kind = g[0], pts = g.slice(1);
-    flatPolygon(ground.bucket(pts[0], pts[1]), pts, 0.02 + kind * 0.003, rgb(GREEN_COLORS[kind] ?? GREEN_COLORS[0], 0.04, pts[0]));
+    flatPolygon(ground.bucket(pts[0], pts[1]), pts, 0.02 + kind * 0.003, rgb(GREEN_COLORS[kind] ?? GREEN_COLORS[0], 0.04, pts[0]), 0.08);
   }
   const waterColor = rgb(0x2d6294);
   for (const w of map.water) flatPolygon(waterLayer.bucket(w[0], w[1]), w, 0.07, waterColor);

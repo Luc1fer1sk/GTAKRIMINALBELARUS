@@ -188,6 +188,28 @@ function makeGroundShadow() {
   return m;
 }
 
+function makePantsTexture(baseHex) {
+  const key = `pants_${baseHex}`;
+  if (texCache.has(key)) return texCache.get(key);
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  const col = new THREE.Color(baseHex);
+  g.fillStyle = `#${col.getHexString()}`;
+  g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 600; i++) {
+    g.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.06)';
+    g.fillRect((i * 37) % 128, (i * 59) % 128, 2, 3);
+  }
+  // Швы и полосы спортивных штанов / джинс
+  g.fillStyle = 'rgba(0,0,0,0.18)';
+  g.fillRect(62, 0, 4, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  texCache.set(key, t);
+  return t;
+}
+
 export function buildHumanMesh(opts = {}) {
   const {
     role = 'danil',
@@ -205,7 +227,7 @@ export function buildHumanMesh(opts = {}) {
   const topMat = new THREE.MeshStandardMaterial({ map: makeClothTexture(topColor, role), roughness: 0.78 });
   const topPlainMat = new THREE.MeshStandardMaterial({ color: topColor, roughness: 0.78 });
   const topDarkMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(topColor).multiplyScalar(0.8).getHex(), roughness: 0.82 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.82 });
+  const pantsMat = new THREE.MeshStandardMaterial({ map: makePantsTexture(pantsColor), roughness: 0.85 });
   const skinMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.65 });
   const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.9 });
   const shoeMat = new THREE.MeshStandardMaterial({ color: 0x22252a, roughness: 0.65 });

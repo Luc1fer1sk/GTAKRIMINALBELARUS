@@ -115,3 +115,22 @@ h2 { margin: 6px 0 30px; font-weight: 400; letter-spacing: 8px; color: #8bc34a; 
 #cutscene-fade {
   position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity .2s linear;
 }
+
+#phone {
+  position: fixed; right: 26px; bottom: 26px; width: 280px; z-index: 35;
+  background: linear-gradient(160deg, #161b22, #0d1117); border: 3px solid #30363d;
+  border-radius: 22px; padding: 14px; box-shadow: 0 14px 40px rgba(0,0,0,.85);
+}
+.phone-top { display: flex; justify-content: space-between; font-size: 11px; color: #8bc34a; margin-bottom: 6px; font-weight: 700; }
+#phone-status { font-size: 12px; color: #ffd54f; text-align: center; font-weight: 700; margin-bottom: 4px; }
+#phone-msg { font-size: 12px; color: #c9d1d9; text-align: center; min-height: 18px; margin-bottom: 10px; }
+.phone-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.phone-grid button {
+  padding: 8px 6px; font-size: 11px; font-weight: 700; border-radius: 8px; cursor: pointer;
+  border: 1px solid #30363d; background: rgba(255,255,255,.06); color: #f0f6fc;
+}
+.phone-grid button:hover { background: rgba(139,195,74,.25); border-color: #8bc34a; }
+#ph-close {
+  width: 100%; margin-top: 8px; padding: 7px; font-size: 12px; font-weight: 700;
+  border-radius: 8px; border: none; background: #d32f2f; color: #fff; cursor: pointer;
+}

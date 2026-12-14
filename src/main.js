@@ -16,6 +16,7 @@ import { TrainSystem } from './world/trains.js';
 import { CityPlaces } from './world/places.js';
 import { MapRenderer, findRoadRoute } from './ui/map.js';
 import { DialogUI } from './ui/dialog.js';
+import { PhoneUI } from './ui/phone.js';
 import { playToiletCutscene } from './cutscene/toiletCutscene.js';
 
 const $ = (id) => document.getElementById(id);
@@ -80,7 +81,8 @@ async function main() {
   pmrem.dispose();
 
   const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.3, 2500);
-  scene.add(new THREE.HemisphereLight(0xffe6cc, 0x454952, 1.35));
+  const hemi = new THREE.HemisphereLight(0xffe6cc, 0x454952, 1.35);
+  scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffdfb8, 2.25);
   sun.position.set(-120, 180, 90);
   sun.castShadow = true;
@@ -232,6 +234,78 @@ async function main() {
   };
   const dialog = new DialogUI(gameState);
 
+  // Режимы времени суток (Закат GTA VI / День / Ночь)
+  let timeMode = 0; // 0=Закат, 1=День, 2=Ночь
+  const TIME_PRESETS = [
+    { name: 'Закат', sky: 0xc9d7eb, top: 0x2860b8, bot: 0xf7c5a8, sunCol: 0xffdfb8, sunInt: 2.25, hemiInt: 1.35 },
+    { name: 'День', sky: 0x9ec8f0, top: 0x2979ff, bot: 0xd7ebff, sunCol: 0xfff8eb, sunInt: 2.4, hemiInt: 1.55 },
+    { name: 'Ночь', sky: 0x0a101d, top: 0x050811, bot: 0x162238, sunCol: 0x5c7aa8, sunInt: 0.45, hemiInt: 0.48 },
+  ];
+
+  const phone = new PhoneUI({
+    getInfo: () => ({
+      money: player.money,
+      opg: npcs.filter((n) => n.inOPG).length,
+      timeName: TIME_PRESETS[timeMode].name,
+    }),
+    deliverCar: () => {
+      if (player.money < 35) return 'Нужно 35 BYN!';
+      player.money -= 35;
+      const p = activePos();
+      const res = index.resolveCircle(p.x + 5, p.z + 5, 2.2);
+      const car = new Car(scene, res.x, res.z, player.heading, 0x141619, 'civil', false);
+      car.engineLevel = 1;
+      car.addSpoiler();
+      cars.push(car);
+      showToast('Доставлен личный Чёрный Бумер (Stage 1)!', 3.5);
+      return 'Бумер доставлен рядом!';
+    },
+    callOPG: () => {
+      if (player.money < 40) return 'Нужно 40 BYN!';
+      player.money -= 40;
+      const p = activePos();
+      for (const ox of [-3.5, 3.5]) {
+        const res = index.resolveCircle(p.x + ox, p.z - 3.5, 0.8);
+        const boy = new NPC(scene, res.x, res.z, 'civil');
+        boy.inOPG = true;
+        boy.say('На связи, босс!', 2.8);
+        npcs.push(boy);
+      }
+      return '2 бойца ОПГ прибыли!';
+    },
+    clearWantedByPhone: () => {
+      if (wanted === 0) return 'У тебя и так нет розыска!';
+      const cost = wanted * 45;
+      if (player.money < cost) return `Нужно ${cost} BYN!`;
+      player.money -= cost;
+      wanted = 0;
+      return `Дело замято (-${cost} BYN)!`;
+    },
+    toggleTaxi: () => {
+      if (!currentCar) return 'Сначала сядь в машину (F)!';
+      if (taxi.active) { taxi.cancel(); return 'Заказ отменён'; }
+      if (taxi.start(currentCar.x, currentCar.z)) return `Едь на ${taxi.targetName} (+${taxi.reward} BYN)`;
+      return 'Нет доступных заказов';
+    },
+    dispatch: (tp) => {
+      const p = activePos();
+      dispatchService(scene, index, cars, npcs, p.x, p.z, tp);
+      return tp === 'police' ? '102: наряд выехал' : tp === 'ambulance' ? '103: скорая в пути' : '101: МЧС выехали';
+    },
+    cycleTime: () => {
+      timeMode = (timeMode + 1) % TIME_PRESETS.length;
+      const pr = TIME_PRESETS[timeMode];
+      scene.background.setHex(pr.sky);
+      scene.fog.color.setHex(pr.sky);
+      skyMat.uniforms.topColor.value.setHex(pr.top);
+      skyMat.uniforms.bottomColor.value.setHex(pr.bot);
+      sun.color.setHex(pr.sunCol);
+      sun.intensity = pr.sunInt;
+      hemi.intensity = pr.hemiInt;
+      return `Время: ${pr.name}`;
+    },
+  });
+
   // ---------- Управление ----------
   const keys = new Set();
   let paused = true;
@@ -245,6 +319,15 @@ async function main() {
       else if (e.code === 'Digit2') dialog.choose(1);
       else if (e.code === 'Digit3') dialog.choose(2);
       else if (e.code === 'Digit4') dialog.choose(3);
+      return;
+    }
+    if (e.code === 'KeyP' || e.code === 'Tab') {
+      e.preventDefault();
+      if (!paused && !dialog.isOpen && !inCutscene) phone.toggle();
+      return;
+    }
+    if (e.code === 'Escape' && phone.isOpen) {
+      phone.close();
       return;
     }
     if (e.code === 'Escape' && !inCutscene && cutscenePlayed) {
@@ -362,7 +445,7 @@ async function main() {
   let mouseDown = false;
   window.addEventListener('mousedown', (e) => {
     mouseDown = true;
-    if (e.button === 0 && document.pointerLockElement === canvas && !paused && !currentCar && !dialog.isOpen && !inCutscene) {
+    if (e.button === 0 && document.pointerLockElement === canvas && !paused && !currentCar && !dialog.isOpen && !phone.isOpen && !inCutscene) {
       doMeleeAttack();
     }
   });
@@ -370,7 +453,7 @@ async function main() {
 
   let camYaw = sh, camPitch = 0.25, lastMouse = 0;
   window.addEventListener('mousemove', (e) => {
-    if (document.pointerLockElement !== canvas && (!mouseDown || paused || dialog.isOpen || inCutscene)) return;
+    if (document.pointerLockElement !== canvas && (!mouseDown || paused || dialog.isOpen || phone.isOpen || inCutscene)) return;
     camYaw -= e.movementX * 0.0025;
     camPitch = Math.max(-0.3, Math.min(1.2, camPitch + e.movementY * 0.0025));
     lastMouse = performance.now();
@@ -412,7 +495,7 @@ async function main() {
   });
   $('replay-cutscene').addEventListener('click', () => startCutscene());
   canvas.addEventListener('click', () => {
-    if (!inCutscene && !dialog.isOpen && $('start').classList.contains('hidden')) {
+    if (!inCutscene && !dialog.isOpen && !phone.isOpen && $('start').classList.contains('hidden')) {
       try {
         const p = canvas.requestPointerLock?.();
         if (p && typeof p.catch === 'function') p.catch(() => {});
@@ -519,7 +602,7 @@ async function main() {
       jump: keys.has('Space'),
     };
 
-    if (!paused && !dialog.isOpen) {
+    if (!paused && !dialog.isOpen && !phone.isOpen) {
       if (cityGroup.userData.waterMaterial) {
         cityGroup.userData.waterMaterial.uniforms.uTime.value = clock.elapsedTime;
       }
