@@ -383,6 +383,62 @@ def build_car_glb(car_type):
     print(f"Created {out_path} ({os.path.getsize(out_path)} bytes)")
 
 
+def build_two_wheeler_glb(kind):
+    """Генерирует .glb для велосипеда (bike.glb) и электросамоката (scooter.glb)."""
+    is_bike = kind == "bike"
+    body_col = (0.15, 0.45, 0.82, 1.0) if is_bike else (0.10, 0.78, 0.42, 1.0)
+    mats = [
+        make_mat(body_col, metallic=0.5, roughness=0.3),                     # 0 Body
+        make_mat((0.10, 0.11, 0.13, 1.0), metallic=0.2, roughness=0.75),       # 1 Trim/Tire
+        make_mat((0.82, 0.85, 0.90, 1.0), metallic=0.85, roughness=0.2),       # 2 Chrome
+        make_mat((1.0, 0.97, 0.82, 1.0), metallic=0.0, roughness=0.2, emissive=(1.0, 0.95, 0.75)),  # 3 Headlight
+    ]
+    body = MeshBuilder()
+    trim = MeshBuilder()
+    chrome = MeshBuilder()
+    head = MeshBuilder()
+
+    if is_bike:
+        r_w, z_w = 0.34, 0.56
+        # Рама велосипеда
+        body.add_box(0, 0.54, 0.0, 0.05, 0.06, 0.68, tilt_x=0.18)
+        body.add_box(0, 0.48, -0.26, 0.05, 0.48, 0.05, tilt_x=-0.22)
+        body.add_box(0, 0.64, 0.44, 0.05, 0.54, 0.05, tilt_x=-0.30)
+        # Руль и сиденье
+        chrome.add_box(0, 0.92, 0.36, 0.54, 0.04, 0.04)
+        trim.add_box(0, 0.76, -0.32, 0.14, 0.06, 0.24)
+        head.add_box(0, 0.84, 0.42, 0.08, 0.06, 0.06)
+    else:
+        r_w, z_w = 0.13, 0.44
+        # Дека электросамоката + стойка + руль
+        trim.add_box(0, 0.14, 0.0, 0.18, 0.05, 0.76)
+        body.add_box(0, 0.62, 0.36, 0.06, 0.92, 0.06, tilt_x=-0.16)
+        body.add_box(0, 1.06, 0.28, 0.48, 0.04, 0.04)
+        trim.add_box(0, 1.09, 0.28, 0.10, 0.03, 0.08)  # экран
+        head.add_box(0, 0.92, 0.36, 0.06, 0.05, 0.05)
+
+    nodes = [n for n in [
+        {"name": "Body", "mesh": body, "mat": 0},
+        {"name": "Trim", "mesh": trim, "mat": 1},
+        {"name": "Chrome", "mesh": chrome, "mat": 2},
+        {"name": "Headlights", "mesh": head, "mat": 3},
+    ] if n["mesh"].pos]
+
+    for wname, wz in (("WheelFL", z_w), ("WheelRL", -z_w)):
+        wm = MeshBuilder()
+        wm.add_cylinder_x(0, 0, 0, r_w, 0.07, 18)
+        nodes.append({"name": wname, "mesh": wm, "mat": 1, "translation": [0, r_w, wz]})
+        rm = MeshBuilder()
+        rm.add_cylinder_x(0, 0, 0, r_w * 0.72, 0.08, 12)
+        nodes.append({"name": wname + "_Rim", "mesh": rm, "mat": 2, "translation": [0, r_w, wz]})
+
+    out_path = os.path.join(OUT_DIR, f"{kind}.glb")
+    write_glb(out_path, nodes, mats)
+    print(f"Created {out_path} ({os.path.getsize(out_path)} bytes)")
+
+
 if __name__ == "__main__":
     for t in ("civil", "suv", "van", "police", "ambulance", "fire"):
         build_car_glb(t)
+    for t in ("bike", "scooter"):
+        build_two_wheeler_glb(t)

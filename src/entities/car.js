@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
-const CAR_TYPES = ['civil', 'suv', 'van', 'police', 'ambulance', 'fire'];
+const CAR_TYPES = ['civil', 'suv', 'van', 'police', 'ambulance', 'fire', 'bike', 'scooter'];
 const GLB_CACHE = {};
 
 export async function preloadCarModels() {
@@ -114,18 +114,19 @@ function makeDriverInSeat(role = 'civil') {
  * type: 'civil' | 'suv' | 'van' | 'police' | 'ambulance' | 'fire'
  */
 export function makeCarModel(color, type = 'civil', hasDriver = true) {
+  const isTwo = type === 'bike' || type === 'scooter';
   const root = new THREE.Group();
-  root.add(makeCarShadow(type === 'fire' ? 2.8 : 2.5, type === 'fire' ? 6.0 : 4.9));
+  root.add(makeCarShadow(isTwo ? 0.8 : (type === 'fire' ? 2.8 : 2.5), isTwo ? 1.8 : (type === 'fire' ? 6.0 : 4.9)));
   const chassis = new THREE.Group();
   root.add(chassis);
 
   const driver = makeDriverInSeat(type);
-  driver.visible = hasDriver;
+  driver.visible = !isTwo && hasDriver;
   chassis.add(driver);
   root.userData.driver = driver;
   root.userData.chassis = chassis;
 
-  const rWheel = (type === 'suv' || type === 'fire') ? 0.39 : 0.35;
+  const rWheel = type === 'scooter' ? 0.13 : type === 'bike' ? 0.34 : (type === 'suv' || type === 'fire') ? 0.39 : 0.35;
   root.userData.wheelR = rWheel;
 
   // Если .glb модель загружена — используем её!
@@ -304,6 +305,7 @@ const GEAR_MAX = [12.5, 23.0, 34.5, 44.5, 52.5];
 export class Car {
   constructor(scene, x, z, heading, color, type = 'civil', hasDriver = false) {
     this.type = type;
+    this.isTwoWheeler = type === 'bike' || type === 'scooter';
     this.color = color ?? CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)];
     this.mesh = makeCarModel(this.color, type, hasDriver);
     scene.add(this.mesh);
@@ -311,8 +313,8 @@ export class Car {
     this.vx = 0; this.vy = 0; this.vz = 0;
     this.heading = heading;
     this.steer = 0;
-    this.radius = type === 'fire' ? 2.45 : 1.98;
-    this.mass = type === 'fire' ? 3.8 : (type === 'ambulance' || type === 'van') ? 2.1 : type === 'suv' ? 1.7 : 1.25;
+    this.radius = this.isTwoWheeler ? 0.72 : type === 'fire' ? 2.45 : 1.98;
+    this.mass = this.isTwoWheeler ? 0.18 : type === 'fire' ? 3.8 : (type === 'ambulance' || type === 'van') ? 2.1 : type === 'suv' ? 1.7 : 1.25;
     this.wheelSpin = 0;
     this.pitch = 0;
     this.roll = 0;
@@ -366,7 +368,7 @@ export class Car {
   }
 
   setDriverVisible(v) {
-    if (this.mesh.userData.driver) this.mesh.userData.driver.visible = v;
+    if (this.mesh.userData.driver) this.mesh.userData.driver.visible = !this.isTwoWheeler && v;
   }
 
   get speed() {
@@ -408,7 +410,7 @@ export class Car {
     let fwd = this.vx * fx + this.vz * fz;
     let side = this.vx * rx + this.vz * rz;
 
-    const topMult = (this.type === 'police' ? 1.06 : this.type === 'fire' ? 0.72 : this.type === 'van' ? 0.82 : 1.0)
+    const topMult = (this.type === 'scooter' ? 0.16 : this.type === 'bike' ? 0.19 : this.type === 'police' ? 1.06 : this.type === 'fire' ? 0.72 : this.type === 'van' ? 0.82 : 1.0)
       * (1 + this.engineLevel * 0.22);
     const dmgPenalty = this.damage > 60 ? Math.min(0.4, (this.damage - 60) * 0.01) : 0;
     const nitroBoost = (this.hasNitro && input && input.run && input.forward) ? 1.45 : 1.0;
@@ -524,7 +526,9 @@ export class Car {
     const accelFwd = (fwd - prevFwd) / (dt || 0.016);
     const accelSide = (side - prevSide) / (dt || 0.016);
     const targetPitch = Math.max(-0.07, Math.min(0.07, -accelFwd * 0.0028));
-    const targetRoll = Math.max(-0.09, Math.min(0.09, accelSide * 0.0042 + this.steer * Math.min(1, absFwd / 18) * 0.032));
+    const targetRoll = this.isTwoWheeler
+      ? Math.max(-0.35, Math.min(0.35, -this.steer * Math.min(1, absFwd / 6) * 0.32))
+      : Math.max(-0.09, Math.min(0.09, accelSide * 0.0042 + this.steer * Math.min(1, absFwd / 18) * 0.032));
     this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 8);
     this.roll += (targetRoll - this.roll) * Math.min(1, dt * 8);
 
@@ -541,11 +545,11 @@ export class Car {
       chassis.rotation.z = this.roll;
     }
     const w = this.mesh.userData.wheels;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < w.length; i++) {
       w[i].rotation.x = this.wheelSpin;
-      if (i < 2) w[i].rotation.y = this.steer * 0.5;
+      if (i < (this.isTwoWheeler ? 1 : 2)) w[i].rotation.y = this.steer * 0.5;
+      w[i].rotation.order = 'YXZ';
     }
-    w[0].rotation.order = w[1].rotation.order = 'YXZ';
 
     const tails = this.mesh.userData.tails;
     if (tails) {

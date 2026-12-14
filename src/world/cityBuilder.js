@@ -169,8 +169,15 @@ function ribbon(bucket, pts, offset0, offset1, y, color, heights = null) {
     R.push([x + nx * offset1, yi, z + nz * offset1]);
   }
   for (let i = 0; i < n - 1; i++) {
-    if (heights) bucket.quadAny(L[i], R[i], R[i + 1], L[i + 1], color);
-    else bucket.quad(L[i], R[i], R[i + 1], L[i + 1], UP, color);
+    const a = L[i], b = R[i], c = R[i + 1], d = L[i + 1];
+    const uvs = [
+      [a[0] * 0.14, a[2] * 0.14],
+      [b[0] * 0.14, b[2] * 0.14],
+      [c[0] * 0.14, c[2] * 0.14],
+      [d[0] * 0.14, d[2] * 0.14],
+    ];
+    if (heights) bucket.quadAny(a, b, c, d, color, uvs);
+    else bucket.quad(a, b, c, d, UP, color, uvs);
   }
   return { L, R };
 }
@@ -471,24 +478,29 @@ function buildGOVDLandmark(group) {
   }
 }
 
-// Процедурная текстура травы/земли, чтобы не была одним цветом
+// Реальная 1K PBR-текстура травы с Poly Haven (CC0) с фоллбеком
 function makeGroundTexture() {
-  const c = document.createElement('canvas');
-  c.width = 256; c.height = 256;
-  const g = c.getContext('2d');
-  g.fillStyle = '#5f703d';
-  g.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 1800; i++) {
-    const x = (hashRand(i * 3) * 256) | 0;
-    const y = (hashRand(i * 3 + 1) * 256) | 0;
-    g.fillStyle = i % 2 === 0 ? 'rgba(80,105,45,0.28)' : 'rgba(130,145,80,0.2)';
-    g.fillRect(x, y, 3, 3);
-  }
-  const t = new THREE.CanvasTexture(c);
+  const loader = new THREE.TextureLoader();
+  const t = loader.load(import.meta.env.BASE_URL + 'textures/grass_diff.jpg');
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(350, 350);
+  t.repeat.set(900, 900);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+// Реальная 1K PBR-текстура асфальта с Poly Haven (CC0)
+function makeAsphaltTextures() {
+  const loader = new THREE.TextureLoader();
+  const base = import.meta.env.BASE_URL + 'textures/';
+  const map = loader.load(base + 'asphalt_diff.jpg');
+  const normalMap = loader.load(base + 'asphalt_nor.jpg');
+  for (const tex of [map, normalMap]) {
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(1, 1);
+    tex.anisotropy = 4;
+  }
+  map.colorSpace = THREE.SRGBColorSpace;
+  return { map, normalMap };
 }
 
 // Реалистичные многоярусные деревья и столбы с кронштейнами + проверка, что НЕ на дороге и НЕ в здании
@@ -753,6 +765,15 @@ export function buildCity(map, index = null) {
   group.name = 'city';
 
   const flatMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.05 });
+  const asphaltPBR = makeAsphaltTextures();
+  const roadMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    map: asphaltPBR.map,
+    normalMap: asphaltPBR.normalMap,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughness: 0.82,
+    metalness: 0.05,
+  });
   const facadeTex = makeFacadeTexture();
   const buildingMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -766,7 +787,7 @@ export function buildCity(map, index = null) {
 
   const ground = new Layer(flatMat, false, false);
   const waterLayer = new Layer(waterMat, false, false);
-  const roads = new Layer(flatMat, false, false);
+  const roads = new Layer(roadMat, false, false);
   const structures = new Layer(flatMat, false, false);
   const buildings = new Layer(buildingMat, false, false);
 

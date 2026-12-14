@@ -134,8 +134,19 @@ async function main() {
   const cars = [];
   const sfx = Math.sin(sh), sfz = Math.cos(sh);
   cars.push(new Car(scene, sx - sfz * 2.5, sz + sfx * 2.5, sh, 0xf5f5f5, 'civil', false));
+  // Электросамокат и велосипед прямо рядом со спавном + на Площади Ленина и в районах!
+  cars.push(new Car(scene, sx + sfz * 7.5, sz - sfx * 7.5, sh, 0x10c96c, 'scooter', false));
+  cars.push(new Car(scene, sx + sfz * 9.5, sz - sfx * 9.5, sh, 0x2674d1, 'bike', false));
+  cars.push(new Car(scene, 162, 12, 0, 0x10c96c, 'scooter', false));
+  cars.push(new Car(scene, 164, 12, 0, 0x10c96c, 'scooter', false));
+  cars.push(new Car(scene, -1010, -1700, 0, 0x2674d1, 'bike', false));
+  cars.push(new Car(scene, 1755, -1580, 0, 0x10c96c, 'scooter', false));
   player.x = sx + sfz * 5; player.z = sz - sfx * 5; player.heading = sh;
-  for (const p of index.parkingSpots(200, 42)) cars.push(new Car(scene, p.x, p.z, p.heading, undefined, Math.random() < 0.25 ? 'suv' : 'civil', false));
+  for (const p of index.parkingSpots(200, 42)) {
+    const r = Math.random();
+    const tp = r < 0.08 ? 'scooter' : r < 0.16 ? 'bike' : r < 0.36 ? 'suv' : 'civil';
+    cars.push(new Car(scene, p.x, p.z, p.heading, undefined, tp, false));
+  }
   cars.push(...spawnSpecialVehicles(scene, index, sx, sz));
   const npcs = spawnCityNPCs(scene, index, sx, sz);
   // Дежурные машины и сотрудники у всех 3 отделений ГОВД
@@ -414,7 +425,7 @@ async function main() {
         }
         c.setDriverVisible(true);
         currentCar = c;
-        player.setVisible(false);
+        player.setVisible(c.isTwoWheeler);
         camYaw = c.heading;
       }
     }
@@ -452,8 +463,19 @@ async function main() {
       if (arrestCooldown > 0) arrestCooldown -= dt;
       if (gaiCooldown > 0) gaiCooldown -= dt;
 
-      if (currentCar) currentCar.update(dt, input, index, effects, handleCarExplosion);
-      else player.update(dt, input, camYaw, index);
+      if (currentCar) {
+        currentCar.update(dt, input, index, effects, handleCarExplosion);
+        if (currentCar.isTwoWheeler) {
+          // Данил стоит на самокате или сидит на велосипеде!
+          player.x = currentCar.x;
+          player.y = currentCar.y + (currentCar.type === 'scooter' ? 0.18 : 0.22);
+          player.z = currentCar.z;
+          player.heading = currentCar.heading;
+          player.sync(dt, 0);
+        }
+      } else {
+        player.update(dt, input, camYaw, index);
+      }
 
       // Прочие машины: трафик, дым/огонь и физика столкновений
       for (const c of cars) {
