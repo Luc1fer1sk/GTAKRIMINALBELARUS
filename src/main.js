@@ -1,0 +1,230 @@
+import * as THREE from 'three';
+import { buildCity } from './world/cityBuilder.js';
+import { CityIndex } from './world/cityIndex.js';
+import { Car } from './entities/car.js';
+import { Player } from './entities/player.js';
+import { MapRenderer } from './ui/map.js';
+
+const $ = (id) => document.getElementById(id);
+const MAP_URL = import.meta.env.BASE_URL + 'maps/baranovichi.json';
+
+// ---------- Загрузка карты с прогрессом ----------
+async function loadMap(url) {
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error(`Не удалось загрузить карту (${resp.status})`);
+  const total = Number(resp.headers.get('content-length')) || 0;
+  const reader = resp.body.getReader();
+  const chunks = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    got += value.length;
+    if (total) $('loading-bar').style.width = `${Math.round((got / total) * 70)}%`;
+  }
+  const blob = new Blob(chunks);
+  return JSON.parse(await blob.text());
+}
+
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
+
+async function main() {
+  // ---------- Рендер ----------
+  const canvas = $('game');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+
+  const scene = new THREE.Scene();
+  const SKY = 0xa9cdec;
+  scene.background = new THREE.Color(SKY);
+  scene.fog = new THREE.Fog(SKY, 250, 1600);
+
+  const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.3, 2500);
+  scene.add(new THREE.HemisphereLight(0xdfefff, 0x5a5040, 1.6));
+  const sun = new THREE.DirectionalLight(0xfff1d6, 1.9);
+  sun.position.set(-0.5, 1, 0.35);
+  scene.add(sun);
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // ---------- Город ----------
+  $('loading-text').textContent = 'Загрузка карты Барановичей...';
+  const map = await loadMap(MAP_URL);
+  $('loading-text').textContent = `Строим город: ${map.buildings.length} зданий, ${map.roads.length} улиц...`;
+  $('loading-bar').style.width = '75%';
+  await nextFrame();
+  scene.add(buildCity(map));
+  $('loading-bar').style.width = '90%';
+  await nextFrame();
+  const index = new CityIndex(map);
+  const mapRenderer = new MapRenderer(map);
+  $('loading-bar').style.width = '100%';
+
+  // ---------- Игрок и машины ----------
+  const [sx, sz, sh] = map.spawn;
+  const player = new Player(scene, sx, sz);
+  const cars = [];
+  // своя машина рядом со спавном
+  const sfx = Math.sin(sh), sfz = Math.cos(sh);
+  cars.push(new Car(scene, sx - sfz * 2.5, sz + sfx * 2.5, sh, 0xf5f5f5));
+  player.x = sx + sfz * 5; player.z = sz - sfx * 5; player.heading = sh;
+  for (const p of index.parkingSpots(250, 42)) cars.push(new Car(scene, p.x, p.z, p.heading));
+
+  // ---------- Управление ----------
+  const keys = new Set();
+  let paused = true;
+  let showBigMap = false;
+  window.addEventListener('keydown', (e) => {
+    keys.add(e.code);
+    if (e.code === 'KeyF' && !paused) toggleCar();
+    if (e.code === 'KeyM' && !paused) {
+      showBigMap = !showBigMap;
+      $('bigmap').classList.toggle('hidden', !showBigMap);
+      if (showBigMap) {
+        const p = activePos();
+        mapRenderer.drawBigMap($('bigmap'), p.x, p.z, map.places);
+      }
+    }
+  });
+  window.addEventListener('keyup', (e) => keys.delete(e.code));
+  window.addEventListener('blur', () => keys.clear());
+
+  let camYaw = sh, camPitch = 0.25, lastMouse = 0;
+  window.addEventListener('mousemove', (e) => {
+    if (document.pointerLockElement !== canvas) return;
+    camYaw -= e.movementX * 0.0025;
+    camPitch = Math.max(-0.3, Math.min(1.2, camPitch + e.movementY * 0.0025));
+    lastMouse = performance.now();
+  });
+
+  $('loading').classList.add('hidden');
+  $('start').classList.remove('hidden');
+  $('play').addEventListener('click', () => canvas.requestPointerLock());
+  canvas.addEventListener('click', () => { if (!paused) canvas.requestPointerLock(); });
+  document.addEventListener('pointerlockchange', () => {
+    paused = document.pointerLockElement !== canvas;
+    $('start').classList.toggle('hidden', !paused);
+    $('hud').classList.toggle('hidden', paused);
+    $('play').textContent = 'ПРОДОЛЖИТЬ';
+  });
+
+  let currentCar = null;
+  function activePos() { return currentCar ?? player; }
+
+  function nearestCar(maxD) {
+    let best = null, bd = maxD;
+    for (const c of cars) {
+      const d = Math.hypot(c.x - player.x, c.z - player.z);
+      if (d < bd) { bd = d; best = c; }
+    }
+    return best;
+  }
+
+  function toggleCar() {
+    if (currentCar) {
+      if (Math.abs(currentCar.speed) > 3) return;
+      const c = currentCar;
+      // выходим с левой стороны
+      player.x = c.x + Math.cos(c.heading) * 1.8;
+      player.z = c.z - Math.sin(c.heading) * 1.8;
+      player.heading = c.heading;
+      currentCar = null;
+      player.setVisible(true);
+    } else {
+      const c = nearestCar(4);
+      if (c) { currentCar = c; player.setVisible(false); camYaw = c.heading; }
+    }
+  }
+
+  // ---------- Игровой цикл ----------
+  const clock = new THREE.Clock();
+  const mini = $('minimap').getContext('2d');
+  const camTarget = new THREE.Vector3();
+  const camPos = new THREE.Vector3();
+  let shake = 0, hudTimer = 0;
+
+  function frame() {
+    requestAnimationFrame(frame);
+    const dt = Math.min(clock.getDelta(), 0.05);
+
+    const input = {
+      forward: keys.has('KeyW') || keys.has('ArrowUp'),
+      back: keys.has('KeyS') || keys.has('ArrowDown'),
+      left: keys.has('KeyA') || keys.has('ArrowLeft'),
+      right: keys.has('KeyD') || keys.has('ArrowRight'),
+      run: keys.has('ShiftLeft') || keys.has('ShiftRight'),
+      handbrake: keys.has('Space'),
+    };
+
+    if (!paused) {
+      for (const c of cars) {
+        if (c === currentCar) c.update(dt, input, index);
+        else if (Math.abs(c.vx) + Math.abs(c.vz) > 0.01) c.update(dt, null, index);
+      }
+      if (!currentCar) player.update(dt, input, camYaw, index);
+      if (currentCar && currentCar.crash > 6) shake = Math.min(1, currentCar.crash / 25);
+    }
+
+    // камера
+    const target = activePos();
+    let dist, height;
+    if (currentCar) {
+      dist = 8.5 + Math.abs(currentCar.speed) * 0.06; height = 1.6;
+      // камера сама возвращается за машину, если мышь не трогали
+      if (performance.now() - lastMouse > 1500 && Math.abs(currentCar.speed) > 1) {
+        let diff = currentCar.heading - camYaw;
+        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+        camYaw += diff * Math.min(1, dt * 2.5);
+        camPitch += (0.22 - camPitch) * Math.min(1, dt * 2);
+      }
+    } else {
+      dist = 4.5; height = 1.7;
+    }
+    camTarget.set(target.x, height, target.z);
+    const cp = Math.cos(camPitch);
+    camPos.set(
+      target.x - Math.sin(camYaw) * cp * dist,
+      height + Math.sin(camPitch) * dist + 0.6,
+      target.z - Math.cos(camYaw) * cp * dist,
+    );
+    if (camPos.y < 0.5) camPos.y = 0.5;
+    if (shake > 0) {
+      camPos.x += (Math.random() - 0.5) * shake; camPos.y += (Math.random() - 0.5) * shake;
+      shake = Math.max(0, shake - dt * 2);
+    }
+    camera.position.copy(camPos);
+    camera.lookAt(camTarget);
+
+    renderer.render(scene, camera);
+
+    // HUD
+    if (!paused) {
+      mapRenderer.drawMinimap(mini, target.x, target.z, camYaw);
+      hudTimer -= dt;
+      if (hudTimer <= 0) {
+        hudTimer = 0.25;
+        const road = index.nearestRoad(target.x, target.z, 30);
+        $('street').textContent = road ? road.name : '';
+        $('district').textContent = `${index.nearestPlace(target.x, target.z) ?? ''}${map.places.length ? ', ' : ''}${map.name}`;
+        const hint = $('hint');
+        if (!currentCar && nearestCar(4)) { hint.textContent = 'Нажми F, чтобы угнать тачку'; hint.classList.remove('hidden'); }
+        else if (currentCar && Math.abs(currentCar.speed) <= 3 && performance.now() % 8000 < 2500) { hint.textContent = 'F — выйти из машины'; hint.classList.remove('hidden'); }
+        else hint.classList.add('hidden');
+      }
+      $('speed').classList.toggle('hidden', !currentCar);
+      if (currentCar) $('speed-value').textContent = Math.round(Math.abs(currentCar.speed) * 3.6);
+    }
+  }
+  frame();
+}
+
+main().catch((err) => {
+  console.error(err);
+  $('loading-text').textContent = 'Ошибка: ' + err.message;
+});

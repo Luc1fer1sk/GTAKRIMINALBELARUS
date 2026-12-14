@@ -1,0 +1,8 @@
+node_modules/
+dist/
+tools/raw/
+__pycache__/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

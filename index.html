@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GTA Kriminal Belarus — Барановичи</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="loading">
+    <h1>GTA <span>KRIMINAL</span> BELARUS</h1>
+    <p id="loading-text">Загрузка Барановичей...</p>
+    <div class="bar"><div id="loading-bar"></div></div>
+  </div>
+
+  <div id="start" class="hidden">
+    <h1>GTA <span>KRIMINAL</span> BELARUS</h1>
+    <h2>Барановичи</h2>
+    <button id="play">ИГРАТЬ</button>
+    <div class="controls">
+      <div><b>WASD</b> — ходьба / езда</div>
+      <div><b>Shift</b> — бег</div>
+      <div><b>Мышь</b> — камера</div>
+      <div><b>F</b> — сесть / выйти из машины</div>
+      <div><b>Пробел</b> — ручник</div>
+      <div><b>M</b> — карта города</div>
+      <div><b>Esc</b> — пауза</div>
+    </div>
+  </div>
+
+  <div id="hud" class="hidden">
+    <div id="location">
+      <div id="street"></div>
+      <div id="district"></div>
+    </div>
+    <canvas id="minimap" width="220" height="220"></canvas>
+    <div id="speed" class="hidden"><span id="speed-value">0</span> км/ч</div>
+    <div id="hint" class="hidden"></div>
+  </div>
+
+  <canvas id="bigmap" class="hidden"></canvas>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

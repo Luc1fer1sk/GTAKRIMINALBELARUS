@@ -1,0 +1,148 @@
+// Пространственная сетка: столкновения со зданиями и поиск ближайшей улицы
+const CELL = 40;
+
+function key(cx, cz) { return cx * 100003 + cz; }
+
+export class CityIndex {
+  constructor(map) {
+    this.map = map;
+    this.buildingGrid = new Map();
+    this.roadGrid = new Map();
+    this.polys = [];
+
+    map.buildings.forEach((b) => {
+      const pts = b.slice(2);
+      let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+      for (let i = 0; i < pts.length; i += 2) {
+        minX = Math.min(minX, pts[i]); maxX = Math.max(maxX, pts[i]);
+        minZ = Math.min(minZ, pts[i + 1]); maxZ = Math.max(maxZ, pts[i + 1]);
+      }
+      const id = this.polys.length;
+      this.polys.push({ pts, minX, minZ, maxX, maxZ, h: b[0] });
+      this._insertBox(this.buildingGrid, id, minX, minZ, maxX, maxZ);
+    });
+
+    // сегменты улиц (только проезжие дороги с названием или без)
+    this.segs = [];
+    map.roads.forEach((r) => {
+      const [code, width, nameId] = r;
+      const pts = r.slice(4);
+      for (let i = 0; i < pts.length - 2; i += 2) {
+        const id = this.segs.length;
+        this.segs.push({ x0: pts[i], z0: pts[i + 1], x1: pts[i + 2], z1: pts[i + 3], code, width, nameId });
+        this._insertBox(this.roadGrid, id,
+          Math.min(pts[i], pts[i + 2]), Math.min(pts[i + 1], pts[i + 3]),
+          Math.max(pts[i], pts[i + 2]), Math.max(pts[i + 1], pts[i + 3]));
+      }
+    });
+  }
+
+  _insertBox(grid, id, minX, minZ, maxX, maxZ) {
+    const cx0 = Math.floor(minX / CELL), cx1 = Math.floor(maxX / CELL);
+    const cz0 = Math.floor(minZ / CELL), cz1 = Math.floor(maxZ / CELL);
+    for (let cx = cx0; cx <= cx1; cx++) {
+      for (let cz = cz0; cz <= cz1; cz++) {
+        const k = key(cx, cz);
+        let arr = grid.get(k);
+        if (!arr) { arr = []; grid.set(k, arr); }
+        arr.push(id);
+      }
+    }
+  }
+
+  _nearby(grid, x, z, r) {
+    const out = new Set();
+    const cx0 = Math.floor((x - r) / CELL), cx1 = Math.floor((x + r) / CELL);
+    const cz0 = Math.floor((z - r) / CELL), cz1 = Math.floor((z + r) / CELL);
+    for (let cx = cx0; cx <= cx1; cx++) {
+      for (let cz = cz0; cz <= cz1; cz++) {
+        const arr = grid.get(key(cx, cz));
+        if (arr) for (const id of arr) out.add(id);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Выталкивает круг (x, z, радиус r) из зданий.
+   * Возвращает { x, z, hit, nx, nz } — новую позицию и нормаль удара.
+   */
+  resolveCircle(x, z, r) {
+    let hit = false, hnx = 0, hnz = 0;
+    for (let iter = 0; iter < 3; iter++) {
+      let moved = false;
+      for (const id of this._nearby(this.buildingGrid, x, z, r)) {
+        const p = this.polys[id];
+        if (x + r < p.minX || x - r > p.maxX || z + r < p.minZ || z - r > p.maxZ) continue;
+        const pts = p.pts, n = pts.length / 2;
+        let inside = false, best = Infinity, bx = 0, bz = 0;
+        for (let i = 0, j = n - 1; i < n; j = i++) {
+          const xi = pts[2 * i], zi = pts[2 * i + 1], xj = pts[2 * j], zj = pts[2 * j + 1];
+          if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+          const dx = xj - xi, dz = zj - zi, l2 = dx * dx + dz * dz || 1;
+          let t = ((x - xi) * dx + (z - zi) * dz) / l2;
+          t = Math.max(0, Math.min(1, t));
+          const px = xi + dx * t, pz = zi + dz * t;
+          const d2 = (x - px) ** 2 + (z - pz) ** 2;
+          if (d2 < best) { best = d2; bx = px; bz = pz; }
+        }
+        const d = Math.sqrt(best);
+        if (!inside && d >= r) continue;
+        let nx = x - bx, nz = z - bz;
+        const nl = Math.hypot(nx, nz) || 1;
+        nx /= nl; nz /= nl;
+        if (inside) { nx = -nx; nz = -nz; }
+        const push = inside ? d + r : r - d;
+        x += nx * push; z += nz * push;
+        hit = true; hnx = nx; hnz = nz; moved = true;
+      }
+      if (!moved) break;
+    }
+    return { x, z, hit, nx: hnx, nz: hnz };
+  }
+
+  /** Ближайшая улица в радиусе maxDist: { name, code, dist } или null */
+  nearestRoad(x, z, maxDist = 25, namedOnly = true) {
+    let best = null, bestD = maxDist;
+    for (const id of this._nearby(this.roadGrid, x, z, maxDist)) {
+      const s = this.segs[id];
+      if (namedOnly && s.nameId < 0) continue;
+      const dx = s.x1 - s.x0, dz = s.z1 - s.z0, l2 = dx * dx + dz * dz || 1;
+      let t = ((x - s.x0) * dx + (z - s.z0) * dz) / l2;
+      t = Math.max(0, Math.min(1, t));
+      const d = Math.hypot(x - (s.x0 + dx * t), z - (s.z0 + dz * t));
+      if (d < bestD) { bestD = d; best = s; }
+    }
+    if (!best) return null;
+    return { name: best.nameId >= 0 ? this.map.names[best.nameId] : '', code: best.code, dist: bestD, seg: best };
+  }
+
+  nearestPlace(x, z) {
+    let best = null, bestD = Infinity;
+    for (const [name, px, pz] of this.map.places) {
+      const d = (px - x) ** 2 + (pz - z) ** 2;
+      if (d < bestD) { bestD = d; best = name; }
+    }
+    return best;
+  }
+
+  /** Случайные точки на обочинах дорог для припаркованных машин */
+  parkingSpots(count, seed = 1) {
+    const out = [];
+    const cand = this.segs.filter((s) => s.code >= 2 && s.code <= 3 && Math.hypot(s.x1 - s.x0, s.z1 - s.z0) > 20);
+    let r = seed;
+    const rand = () => { r = (r * 16807) % 2147483647; return r / 2147483647; };
+    for (let i = 0; i < count && cand.length; i++) {
+      const s = cand[Math.floor(rand() * cand.length)];
+      const t = 0.2 + rand() * 0.6;
+      const dx = s.x1 - s.x0, dz = s.z1 - s.z0, l = Math.hypot(dx, dz);
+      const side = rand() < 0.5 ? -1 : 1;
+      const off = s.width / 2 - 1.3;
+      const x = s.x0 + dx * t + (-dz / l) * off * side;
+      const z = s.z0 + dz * t + (dx / l) * off * side;
+      const heading = Math.atan2(dx, dz) + (side < 0 ? Math.PI : 0);
+      out.push({ x, z, heading });
+    }
+    return out;
+  }
+}
