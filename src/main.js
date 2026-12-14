@@ -3,7 +3,10 @@ import { buildCity } from './world/cityBuilder.js';
 import { CityIndex } from './world/cityIndex.js';
 import { Car } from './entities/car.js';
 import { Player } from './entities/player.js';
+import { spawnCityNPCs } from './entities/npc.js';
+import { spawnSpecialVehicles, dispatchService, updateTrafficAI, resolveCollisions } from './world/traffic.js';
 import { MapRenderer } from './ui/map.js';
+import { DialogUI } from './ui/dialog.js';
 import { playToiletCutscene } from './cutscene/toiletCutscene.js';
 
 const $ = (id) => document.getElementById(id);
@@ -93,7 +96,7 @@ async function main() {
   const mapRenderer = new MapRenderer(map);
   $('loading-bar').style.width = '100%';
 
-  // ---------- Игрок и машины ----------
+  // ---------- Игрок, машины и NPC ----------
   const [sx, sz, sh] = map.spawn;
   const player = new Player(scene, sx, sz);
   const cars = [];
@@ -101,15 +104,62 @@ async function main() {
   const sfx = Math.sin(sh), sfz = Math.cos(sh);
   cars.push(new Car(scene, sx - sfz * 2.5, sz + sfx * 2.5, sh, 0xf5f5f5));
   player.x = sx + sfz * 5; player.z = sz - sfx * 5; player.heading = sh;
-  for (const p of index.parkingSpots(250, 42)) cars.push(new Car(scene, p.x, p.z, p.heading));
+  for (const p of index.parkingSpots(220, 42)) cars.push(new Car(scene, p.x, p.z, p.heading));
+  // Трафик (включая Милицию, Скорую и Пожарных МЧС)
+  cars.push(...spawnSpecialVehicles(scene, index, sx, sz));
+  const npcs = spawnCityNPCs(scene, index, sx, sz);
+
+  // ---------- Розыск, диалоги и вызов служб ----------
+  let wanted = 0;
+  let toastText = '';
+  let toastTimer = 0;
+  const showToast = (msg, sec = 3.0) => { toastText = msg; toastTimer = sec; };
+
+  const gameState = {
+    player,
+    get wanted() { return wanted; },
+    setWanted(v) { wanted = Math.max(0, Math.min(5, v)); },
+    addWanted(dv) { wanted = Math.max(0, Math.min(5, wanted + dv)); },
+  };
+  const dialog = new DialogUI(gameState);
 
   // ---------- Управление ----------
   const keys = new Set();
   let paused = true;
   let showBigMap = false;
   window.addEventListener('keydown', (e) => {
+    if (dialog.isOpen) {
+      if (e.code === 'Escape' || e.code === 'KeyE') {
+        dialog.close();
+        canvas.requestPointerLock();
+      } else if (e.code === 'Digit1') dialog.choose(0);
+      else if (e.code === 'Digit2') dialog.choose(1);
+      else if (e.code === 'Digit3') dialog.choose(2);
+      else if (e.code === 'Digit4') dialog.choose(3);
+      return;
+    }
+
     keys.add(e.code);
     if (e.code === 'KeyF' && !paused) toggleCar();
+    if (e.code === 'KeyE' && !paused && !currentCar) {
+      const npc = nearestNPC(3.8);
+      if (npc) dialog.open(npc);
+    }
+    if (!paused && !currentCar && e.code === 'Digit1') {
+      const p = activePos();
+      dispatchService(scene, index, cars, npcs, p.x, p.z, 'police');
+      showToast('Вызван наряд Милиции (102) — уже едут!');
+    }
+    if (!paused && !currentCar && e.code === 'Digit2') {
+      const p = activePos();
+      dispatchService(scene, index, cars, npcs, p.x, p.z, 'ambulance');
+      showToast('Вызвана Скорая помощь (103) — уже в пути!');
+    }
+    if (!paused && !currentCar && e.code === 'Digit3') {
+      const p = activePos();
+      dispatchService(scene, index, cars, npcs, p.x, p.z, 'fire');
+      showToast('Вызван расчёт МЧС (101) — выехали с мигалками!');
+    }
     if (e.code === 'KeyM' && !paused) {
       showBigMap = !showBigMap;
       $('bigmap').classList.toggle('hidden', !showBigMap);
@@ -158,12 +208,12 @@ async function main() {
     else canvas.requestPointerLock();
   });
   $('replay-cutscene').addEventListener('click', () => startCutscene());
-  canvas.addEventListener('click', () => { if (!paused && !inCutscene) canvas.requestPointerLock(); });
+  canvas.addEventListener('click', () => { if (!paused && !inCutscene && !dialog.isOpen) canvas.requestPointerLock(); });
   document.addEventListener('pointerlockchange', () => {
     paused = document.pointerLockElement !== canvas;
     if (!inCutscene) {
-      $('start').classList.toggle('hidden', !paused);
-      $('hud').classList.toggle('hidden', paused);
+      $('start').classList.toggle('hidden', !paused || dialog.isOpen);
+      $('hud').classList.toggle('hidden', paused && !dialog.isOpen);
     }
     if (cutscenePlayed) $('play').textContent = 'ПРОДОЛЖИТЬ';
   });
@@ -176,6 +226,16 @@ async function main() {
     for (const c of cars) {
       const d = Math.hypot(c.x - player.x, c.z - player.z);
       if (d < bd) { bd = d; best = c; }
+    }
+    return best;
+  }
+
+  function nearestNPC(maxD) {
+    let best = null, bd = maxD;
+    for (const n of npcs) {
+      if (n.knockedTimer > 0) continue;
+      const d = Math.hypot(n.x - player.x, n.z - player.z);
+      if (d < bd) { bd = d; best = n; }
     }
     return best;
   }
@@ -215,14 +275,33 @@ async function main() {
       right: keys.has('KeyD') || keys.has('ArrowRight'),
       run: keys.has('ShiftLeft') || keys.has('ShiftRight'),
       handbrake: keys.has('Space'),
+      jump: keys.has('Space'),
     };
 
-    if (!paused) {
+    if (!paused && !dialog.isOpen) {
+      if (currentCar) currentCar.update(dt, input, index);
+      else player.update(dt, input, camYaw, index);
+
+      // Прочие машины: трафик и физика столкновений
       for (const c of cars) {
-        if (c === currentCar) c.update(dt, input, index);
-        else if (Math.abs(c.vx) + Math.abs(c.vz) > 0.01) c.update(dt, null, index);
+        if (c !== currentCar && !c.isTraffic && (Math.abs(c.vx) + Math.abs(c.vz) > 0.01 || c.y > 0.1)) {
+          c.update(dt, null, index);
+        }
       }
-      if (!currentCar) player.update(dt, input, camYaw, index);
+      const targetPos = activePos();
+      updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, npcs, wanted);
+      for (const n of npcs) n.update(dt, index, targetPos, wanted);
+      resolveCollisions(cars, currentCar, npcs, player, (dv) => gameState.addWanted(dv));
+
+      // Если у игрока закончилось HP — в больницу и на точку спавна
+      if (player.hp <= 0) {
+        player.hp = 100;
+        player.x = sx; player.y = 0; player.z = sz;
+        currentCar = null; player.setVisible(true);
+        wanted = 0;
+        showToast('Данил очнулся в Барановичах (100 HP)', 4);
+      }
+
       if (currentCar && currentCar.crash > 6) shake = Math.min(1, currentCar.crash / 25);
     }
 
@@ -263,16 +342,27 @@ async function main() {
     renderer.render(scene, camera);
 
     // HUD
-    if (!paused) {
+    if (!paused || dialog.isOpen) {
       mapRenderer.drawMinimap(mini, target.x, target.z, camYaw);
+      if (toastTimer > 0) toastTimer -= dt;
       hudTimer -= dt;
       if (hudTimer <= 0) {
-        hudTimer = 0.25;
+        hudTimer = 0.2;
         const road = index.nearestRoad(target.x, target.z, 30);
         $('street').textContent = road ? road.name : '';
         $('district').textContent = `${index.nearestPlace(target.x, target.z) ?? ''}${map.places.length ? ', ' : ''}${map.name}`;
+
+        $('hp-bar').style.width = `${player.hp}%`;
+        $('hp-bar').style.background = player.hp > 50 ? '#43a047' : player.hp > 25 ? '#fb8c00' : '#e53935';
+        $('hp-text').textContent = `${player.hp} HP`;
+        $('money').textContent = `${player.money} BYN`;
+        $('wanted').textContent = wanted > 0 ? '★'.repeat(wanted) : '';
+
         const hint = $('hint');
-        if (!currentCar && nearestCar(4)) { hint.textContent = 'Нажми F, чтобы угнать тачку'; hint.classList.remove('hidden'); }
+        const npcNear = !currentCar ? nearestNPC(3.8) : null;
+        if (toastTimer > 0) { hint.textContent = toastText; hint.classList.remove('hidden'); }
+        else if (npcNear && !dialog.isOpen) { hint.textContent = `E — поговорить с ${npcNear.name}`; hint.classList.remove('hidden'); }
+        else if (!currentCar && nearestCar(4)) { hint.textContent = 'Нажми F, чтобы угнать тачку'; hint.classList.remove('hidden'); }
         else if (currentCar && Math.abs(currentCar.speed) <= 3 && performance.now() % 8000 < 2500) { hint.textContent = 'F — выйти из машины'; hint.classList.remove('hidden'); }
         else hint.classList.add('hidden');
       }

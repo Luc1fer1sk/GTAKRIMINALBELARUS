@@ -230,21 +230,22 @@ function buildBridge(roadsBucket, structBucket, pts, width, baseY) {
     );
   }
 
-  // Бетонные опоры (быки) там, где мост поднят над землёй
+  // Круглые железобетонные опоры (быки) там, где мост поднят над землёй
   for (let i = 2; i < L.length - 2; i += 3) {
     const yTop = heights[i] - slabD;
     if (yTop < 1.2) continue;
     const cx = (L[i][0] + R[i][0]) / 2;
     const cz = (L[i][2] + R[i][2]) / 2;
-    const pw = 0.8;
-    const a = [cx - pw, 0, cz - pw], b = [cx + pw, 0, cz - pw];
-    const c = [cx + pw, 0, cz + pw], d = [cx - pw, 0, cz + pw];
-    const a1 = [cx - pw, yTop, cz - pw], b1 = [cx + pw, yTop, cz - pw];
-    const c1 = [cx + pw, yTop, cz + pw], d1 = [cx - pw, yTop, cz + pw];
-    structBucket.quad(a, b, b1, a1, [0, 0, -1], pillarCol);
-    structBucket.quad(b, c, c1, b1, [1, 0, 0], pillarCol);
-    structBucket.quad(c, d, d1, c1, [0, 0, 1], pillarCol);
-    structBucket.quad(d, a, a1, d1, [-1, 0, 0], pillarCol);
+    const r = 0.72;
+    const segs = 10;
+    for (let k = 0; k < segs; k++) {
+      const a0 = (k / segs) * Math.PI * 2;
+      const a1 = ((k + 1) / segs) * Math.PI * 2;
+      const x0 = cx + Math.cos(a0) * r, z0 = cz + Math.sin(a0) * r;
+      const x1 = cx + Math.cos(a1) * r, z1 = cz + Math.sin(a1) * r;
+      const nx = Math.cos((a0 + a1) / 2), nz = Math.sin((a0 + a1) / 2);
+      structBucket.quad([x0, 0, z0], [x1, 0, z1], [x1, yTop, z1], [x0, yTop, z0], [nx, 0, nz], pillarCol);
+    }
   }
 }
 
@@ -595,7 +596,7 @@ export function buildCity(map) {
         const a = contour[t[0]], c1 = contour[t[1]], c2 = contour[t[2]];
         b.tri([a.x, h, a.y], [c1.x, h, c1.y], [c2.x, h, c2.y], UP, roofColor, PLAIN, PLAIN, PLAIN);
       }
-      // Парапет на плоской крыше многоэтажек
+      // Парапет и надстройка на плоской крыше многоэтажек
       if (kind === 1) {
         const parH = h + 0.55;
         const parCol = rgb(0x888c90);
@@ -604,6 +605,18 @@ export function buildCity(map) {
           const x0 = pts[2 * i], z0 = pts[2 * i + 1], x1 = pts[2 * j], z1 = pts[2 * j + 1];
           b.quadAny([x0, h, z0], [x1, h, z1], [x1, parH, z1], [x0, parH, z0], parCol, [PLAIN, PLAIN, PLAIN, PLAIN]);
         }
+        // Лифтовая надстройка по центру крыши
+        const [cx, cz] = centroid(pts);
+        const bw = 1.6, bh = h + 2.2;
+        const p0 = [cx - bw, h, cz - bw], p1 = [cx + bw, h, cz - bw];
+        const p2 = [cx + bw, h, cz + bw], p3 = [cx - bw, h, cz + bw];
+        const q0 = [cx - bw, bh, cz - bw], q1 = [cx + bw, bh, cz - bw];
+        const q2 = [cx + bw, bh, cz + bw], q3 = [cx - bw, bh, cz + bw];
+        b.quad(p0, p1, q1, q0, [0, 0, -1], parCol, [PLAIN, PLAIN, PLAIN, PLAIN]);
+        b.quad(p1, p2, q2, q1, [1, 0, 0], parCol, [PLAIN, PLAIN, PLAIN, PLAIN]);
+        b.quad(p2, p3, q3, q2, [0, 0, 1], parCol, [PLAIN, PLAIN, PLAIN, PLAIN]);
+        b.quad(p3, p0, q0, q3, [-1, 0, 0], parCol, [PLAIN, PLAIN, PLAIN, PLAIN]);
+        b.quad(q0, q1, q2, q3, UP, parCol, [PLAIN, PLAIN, PLAIN, PLAIN]);
       }
     }
   }

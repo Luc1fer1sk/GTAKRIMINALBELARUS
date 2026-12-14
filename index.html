@@ -23,15 +23,22 @@
     <div class="controls">
       <div><b>WASD</b> — ходьба / езда</div>
       <div><b>Shift</b> — бег</div>
-      <div><b>Мышь</b> — камера</div>
+      <div><b>Пробел</b> — прыжок / ручник</div>
       <div><b>F</b> — сесть / выйти из машины</div>
-      <div><b>Пробел</b> — ручник</div>
+      <div><b>E</b> — поговорить с NPC</div>
+      <div><b>1 / 2 / 3</b> — вызвать 102 / 103 / 101</div>
       <div><b>M</b> — карта города</div>
-      <div><b>Esc</b> — пауза</div>
+      <div><b>Мышь / Esc</b> — камера / пауза</div>
     </div>
   </div>
 
   <div id="hud" class="hidden">
+    <div id="stats">
+      <div class="hp-wrap"><div id="hp-bar"></div><span id="hp-text">100 HP</span></div>
+      <div id="money">120 BYN</div>
+      <div id="wanted"></div>
+      <div id="dispatch-bar"><b>1</b> Милиция &nbsp; <b>2</b> Скорая &nbsp; <b>3</b> МЧС</div>
+    </div>
     <div id="location">
       <div id="street"></div>
       <div id="district"></div>
@@ -39,6 +46,16 @@
     <canvas id="minimap" width="220" height="220"></canvas>
     <div id="speed" class="hidden"><span id="speed-value">0</span> км/ч</div>
     <div id="hint" class="hidden"></div>
+  </div>
+
+  <div id="dialog" class="hidden">
+    <div class="dialog-head">
+      <span id="dialog-name">Имя</span>
+      <span id="dialog-role">Роль</span>
+    </div>
+    <div id="dialog-text">...</div>
+    <div id="dialog-options"></div>
+    <div class="dialog-foot">Нажми 1–4 или кликни для ответа • Esc — закрыть</div>
   </div>
 
   <div id="cutscene" class="hidden">
