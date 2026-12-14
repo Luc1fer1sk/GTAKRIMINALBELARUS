@@ -20,6 +20,8 @@ namespace BaranovichiGTA.Editor
             loader.buildingMaterial = GetOrCreateLitMaterial("Mat_Plaster", "Assets/Textures/plaster_diff.jpg", "Assets/Textures/plaster_nor.jpg", Vector2.one);
             loader.brickMaterial = GetOrCreateLitMaterial("Mat_Brick", "Assets/Textures/brick_diff.jpg", "Assets/Textures/brick_nor.jpg", Vector2.one);
             loader.roofMaterial = GetOrCreateLitMaterial("Mat_Roof", "Assets/Textures/roof_diff.jpg", "Assets/Textures/roof_nor.jpg", Vector2.one);
+            loader.greenMaterial = loader.groundMaterial;
+            loader.waterMaterial = GetOrCreateWaterMaterial();
 
             // Создаём игрока (Данил Мельник)
             var playerGo = GameObject.Find("DanilMelnik");
@@ -66,6 +68,21 @@ namespace BaranovichiGTA.Editor
                     if (nor != null) mat.SetTexture("_BumpMap", nor);
                 }
                 mat.mainTextureScale = tiling;
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            return mat;
+        }
+
+        private static Material GetOrCreateWaterMaterial()
+        {
+            string path = "Assets/Materials/Mat_Water.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                mat = new Material(shader);
+                mat.color = new Color(0.10f, 0.35f, 0.55f, 0.88f);
+                mat.SetFloat("_Smoothness", 0.92f);
                 AssetDatabase.CreateAsset(mat, path);
             }
             return mat;
