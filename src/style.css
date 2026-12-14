@@ -161,26 +161,85 @@ h1 span { color: #ef5350; }
 .dialog-opt:hover { background: rgba(139,195,74,0.22); border-color: #8bc34a; }
 .dialog-foot { margin-top: 10px; font-size: 11px; color: #8c96a4; text-align: right; }
 
-/* ---------- Смартфон ---------- */
+/* ---------- Смартфон (GTA 5/6 стиль, без паузы) ---------- */
 #phone {
-  position: fixed; right: 24px; bottom: 24px; width: 292px; z-index: 35;
-  background: linear-gradient(165deg, #161c26, #0b0f16); border: 3px solid #2e3748;
-  border-radius: 28px; padding: 12px 14px 14px; box-shadow: 0 20px 50px rgba(0,0,0,0.88);
+  position: fixed; right: 22px; bottom: 22px; width: 320px; height: 520px; z-index: 35;
+  display: flex; flex-direction: column;
+  background: linear-gradient(170deg, #101622 0%, #090d14 100%);
+  border: 3px solid #2f3a4f; border-radius: 32px; padding: 10px 12px 10px;
+  box-shadow: 0 24px 60px rgba(0,0,0,0.9), inset 0 0 0 1px rgba(255,255,255,0.08);
 }
-.phone-notch { width: 76px; height: 6px; background: #262e3d; border-radius: 4px; margin: 0 auto 8px; }
-.phone-top { display: flex; justify-content: space-between; font-size: 10px; color: #8bc34a; margin-bottom: 8px; font-weight: 800; letter-spacing: 0.5px; }
-#phone-status { font-size: 12px; color: #ffd54f; text-align: center; font-weight: 800; margin-bottom: 3px; }
-#phone-msg { font-size: 12px; color: #b8c2d0; text-align: center; min-height: 18px; margin-bottom: 10px; }
-.phone-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
-.phone-grid button {
-  padding: 9px 6px; font-size: 11px; font-weight: 700; border-radius: 10px; cursor: pointer;
-  border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.06); color: #f0f6fc;
-  transition: transform .1s, background .12s;
+.phone-island {
+  width: 88px; height: 14px; background: #05070b; border-radius: 10px;
+  margin: 0 auto 6px; border: 1px solid rgba(255,255,255,0.08);
 }
-.phone-grid button:hover { background: rgba(139,195,74,0.24); border-color: #8bc34a; transform: translateY(-1px); }
-#ph-close {
-  width: 100%; margin-top: 9px; padding: 8px; font-size: 12px; font-weight: 800;
-  border-radius: 10px; border: none; background: #d32f2f; color: #fff; cursor: pointer;
+.phone-top {
+  display: flex; justify-content: space-between; font-size: 10px;
+  color: #8bc34a; margin-bottom: 5px; font-weight: 800; letter-spacing: 0.4px;
+}
+#phone-status {
+  font-size: 11px; color: #ffd54f; text-align: center; font-weight: 800;
+  padding: 4px 6px; border-radius: 8px; background: rgba(255,213,79,0.08); margin-bottom: 6px;
+}
+#phone-screen {
+  flex: 1; overflow-y: auto; padding: 4px 2px; scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,0.2) transparent;
+}
+#phone-msg {
+  font-size: 11px; color: #9ecbff; text-align: center; min-height: 16px;
+  margin: 5px 0 6px; font-weight: 600;
+}
+.phone-navbar {
+  display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px;
+  padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.09);
+}
+.phone-navbar button {
+  padding: 6px; font-size: 13px; font-weight: 800; border-radius: 10px;
+  border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.06);
+  color: #e6edf3; cursor: pointer;
+}
+.phone-navbar button:hover { background: rgba(139,195,74,0.24); border-color: #8bc34a; }
+.phone-apps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 6px 2px; }
+.phone-app-btn {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 10px 4px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.09);
+  background: rgba(255,255,255,0.06); color: #f0f6fc; cursor: pointer;
+  font-size: 10px; font-weight: 700; transition: transform .1s, background .12s;
+}
+.phone-app-btn span.ico { font-size: 20px; line-height: 1; }
+.phone-app-btn:hover { background: rgba(139,195,74,0.22); border-color: #8bc34a; transform: translateY(-1px); }
+.ph-card {
+  background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.09);
+  border-radius: 12px; padding: 8px 9px; margin-bottom: 7px; font-size: 11px; color: #dce3ec;
+}
+.ph-card-head { display: flex; justify-content: space-between; font-weight: 800; color: #fff; margin-bottom: 3px; }
+.ph-btn {
+  width: 100%; margin-top: 5px; padding: 6px 8px; border-radius: 8px; border: none;
+  background: #2e7d32; color: #fff; font-size: 11px; font-weight: 700; cursor: pointer;
+}
+.ph-btn:hover { background: #388e3c; }
+.ph-btn.alt { background: #1e3a5f; }
+.ph-btn.alt:hover { background: #274c7d; }
+.ph-btn.red { background: #b71c1c; }
+.ph-tabs { display: flex; gap: 4px; margin-bottom: 7px; flex-wrap: wrap; }
+.ph-tab {
+  flex: 1; padding: 5px 6px; font-size: 10px; font-weight: 700; border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.05); color: #cbd5e1; cursor: pointer;
+}
+.ph-tab.active { background: #8bc34a; color: #0b0f16; border-color: #8bc34a; }
+.ph-input-row { display: flex; gap: 5px; margin-bottom: 7px; }
+.ph-input-row input {
+  flex: 1; padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(0,0,0,0.4); color: #fff; font-size: 11px; outline: none;
+}
+.ph-input-row button {
+  padding: 6px 10px; border-radius: 8px; border: none; background: #8bc34a;
+  color: #0b0f16; font-weight: 800; font-size: 11px; cursor: pointer;
+}
+.ph-urlbar {
+  font-size: 10px; color: #8bc34a; background: rgba(0,0,0,0.45);
+  border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 5px 8px; margin-bottom: 7px;
+  font-family: monospace;
 }
 
 /* ---------- Кат-сцена ---------- */

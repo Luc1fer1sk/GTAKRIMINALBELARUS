@@ -692,6 +692,8 @@ function buildProps(map, group, index) {
       bulbs.setMatrixAt(i, dummy.matrix);
     });
     group.add(bases, poles, arms, bulbs);
+    group.userData.lampPositions = lampPositions.map(([x, z, yaw]) => [x + Math.sin(yaw) * 1.18, z + Math.cos(yaw) * 1.18]);
+    group.userData.bulbMat = bulbMat;
   }
 }
 

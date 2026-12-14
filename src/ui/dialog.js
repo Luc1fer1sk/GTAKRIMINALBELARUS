@@ -16,25 +16,25 @@ function getDialogTree(npc, state) {
         greeting: `Гражданин Данил Мельник! Вы в розыске (${wanted} ★)! Руки за голову!`,
         options: [
           {
-            label: `Оплатить штраф (${wanted * 30} BYN) и разойтись`,
-            reply: player.money >= wanted * 30
+            label: `Оплатить штраф (${wanted * 80} BYN) и разойтись`,
+            reply: player.money >= wanted * 80
               ? 'Ладно, квитанция выписана. Больше не гоняй по Барановичам!'
               : 'Денег не хватает, парень! Беги или работай!',
             effect: () => {
-              if (player.money >= wanted * 30) {
-                player.money -= wanted * 30;
+              if (player.money >= wanted * 80) {
+                player.money -= wanted * 80;
                 state.setWanted(0);
               }
             },
           },
           {
-            label: 'Дать на лапу 50 BYN, чтобы забыли',
-            reply: player.money >= 50
+            label: `Дать на лапу ${wanted * 150} BYN, чтобы забыли`,
+            reply: player.money >= wanted * 150
               ? 'Хм... Ладно, я тебя сегодня не видел. Но аккуратнее.'
               : 'Пустые карманы? Попытка взятки! Получай ещё звезду!',
             effect: () => {
-              if (player.money >= 50) {
-                player.money -= 50;
+              if (player.money >= wanted * 150) {
+                player.money -= wanted * 150;
                 state.setWanted(0);
               } else {
                 state.addWanted(1);
@@ -106,7 +106,12 @@ function getDialogTree(npc, state) {
       ? `Босс, я в твоей ОПГ «Барановичи»! Кого прессуем?`
       : `Чё надо, земляк? Я ${npc.name}. Вид у тебя, как будто с утра уже в дерьме побывал.`,
     options: [
-      { label: '«Да в сортире грохнулся... Чё нового на районе творится?»', reply: 'Да чё: ГАИ лютует за скорость, на Чкалова в ГОВД полгорода уже перетаскали, а так живём.' },
+      {
+        label: '«Да в сортире грохнулся... Чё нового в Барановичах?»',
+        reply: state.cityFeed?.news?.[0]
+          ? `В новостях «Барановичи 24» пишут: ${state.cityFeed.news[0].text}`
+          : 'Да чё: ГАИ лютует за скорость, на Чкалова в ГОВД полгорода уже перетаскали, а так живём.',
+      },
       {
         label: npc.inOPG ? '«Держи червонец, братан, работаем»' : '«Го в мою ОПГ „Барановичи“! Будем бабки мутить!»',
         reply: npc.inOPG
@@ -148,7 +153,7 @@ export class DialogUI {
   }
 
   get isOpen() {
-    return this.activeNpc !== null;
+    return this.tree !== null;
   }
 
   open(npc) {
@@ -171,8 +176,8 @@ export class DialogUI {
     this.activeNpc = npc;
     if (npc) npc.talking = true;
     const { player, wanted } = this.state;
-    const bribe = wanted * 60;
-    const fine = Math.min(player.money, wanted * 30);
+    const bribe = wanted * 150;
+    const fine = Math.min(player.money, wanted * 80);
 
     this.tree = {
       options: [
@@ -228,14 +233,14 @@ export class DialogUI {
           effect: () => { if (player.money >= 12) { player.money -= 12; player.hp = Math.min(100, player.hp + 40); } },
         },
         {
-          label: 'Аптечка (Полное лечение 100 HP) — 30 BYN',
-          reply: player.money >= 30 ? 'Готово, здоров как бык!' : 'Мало денег!',
-          effect: () => { if (player.money >= 30) { player.money -= 30; player.hp = 100; } },
+          label: 'Аптечка (Полное лечение 100 HP) — 18 BYN',
+          reply: player.money >= 18 ? 'Готово, здоров как бык!' : 'Мало денег!',
+          effect: () => { if (player.money >= 18) { player.money -= 18; player.hp = 100; } },
         },
         {
-          label: 'Бейсбольная бита (в 2 раза сильнее удар!) — 45 BYN',
-          reply: player.hasBat ? 'У тебя уже есть бита!' : (player.money >= 45 ? 'Отличный выбор для разборок в Барановичах!' : 'Денег не хватает!'),
-          effect: () => { if (!player.hasBat && player.money >= 45) { player.money -= 45; player.equipBat(); } },
+          label: 'Бейсбольная бита (в 2 раза сильнее удар!) — 65 BYN',
+          reply: player.hasBat ? 'У тебя уже есть бита!' : (player.money >= 65 ? 'Отличный выбор для разборок в Барановичах!' : 'Денег не хватает!'),
+          effect: () => { if (!player.hasBat && player.money >= 65) { player.money -= 65; player.equipBat(); } },
         },
         { label: 'Выйти из магазина', reply: 'Заходи ещё!', close: true },
       ],
@@ -254,24 +259,24 @@ export class DialogUI {
     this.tree = {
       options: [
         {
-          label: `Полный ремонт кузова и двигателя (урон ${car.damage}%) — 40 BYN`,
-          reply: player.money >= 40 ? 'Всё заварили и покрасили, как новая!' : 'Нет бабок — чини сам!',
-          effect: () => { if (player.money >= 40) { player.money -= 40; car.repair(); } },
+          label: `Полный ремонт кузова и двигателя (урон ${car.damage}%) — 250 BYN`,
+          reply: player.money >= 250 ? 'Всё заварили и покрасили, как новая!' : 'Нет бабок — чини сам!',
+          effect: () => { if (player.money >= 250) { player.money -= 250; car.repair(); } },
         },
         {
-          label: `Чип-тюнинг двигателя (сейчас Stage ${car.engineLevel}) — 80 BYN`,
-          reply: car.engineLevel >= 2 ? 'Уже максимум Stage 2!' : (player.money >= 80 ? 'Прошили мозги, теперь валит пиздец!' : 'Мало денег!'),
-          effect: () => { if (car.engineLevel < 2 && player.money >= 80) { player.money -= 80; car.engineLevel++; } },
+          label: `Чип-тюнинг двигателя (сейчас Stage ${car.engineLevel}) — 650 BYN`,
+          reply: car.engineLevel >= 2 ? 'Уже максимум Stage 2!' : (player.money >= 650 ? 'Прошили мозги, теперь валит пиздец!' : 'Мало денег!'),
+          effect: () => { if (car.engineLevel < 2 && player.money >= 650) { player.money -= 650; car.engineLevel++; } },
         },
         {
-          label: 'Установить Нитро NOS (ускорение на Shift!) — 110 BYN',
-          reply: car.hasNitro ? 'Нитро уже стоит!' : (player.money >= 110 ? 'Баллон NOS в багажнике! Жми Shift на прямой!' : 'Не хватает бабок!'),
-          effect: () => { if (!car.hasNitro && player.money >= 110) { player.money -= 110; car.hasNitro = true; } },
+          label: 'Установить Нитро NOS (ускорение на Shift!) — 900 BYN',
+          reply: car.hasNitro ? 'Нитро уже стоит!' : (player.money >= 900 ? 'Баллон NOS в багажнике! Жми Shift на прямой!' : 'Не хватает бабок!'),
+          effect: () => { if (!car.hasNitro && player.money >= 900) { player.money -= 900; car.hasNitro = true; } },
         },
         {
-          label: 'Спойлер + Перекраска в «Чёрный Бумер» — 60 BYN',
-          reply: player.money >= 60 ? 'Чёткий пацанский аппарат получился!' : 'Денег не хватает!',
-          effect: () => { if (player.money >= 60) { player.money -= 60; car.setPaint(0x141619); car.addSpoiler(); } },
+          label: 'Спойлер + Перекраска в «Чёрный Бумер» — 350 BYN',
+          reply: player.money >= 350 ? 'Чёткий пацанский аппарат получился!' : 'Денег не хватает!',
+          effect: () => { if (player.money >= 350) { player.money -= 350; car.setPaint(0x141619); car.addSpoiler(); } },
         },
         { label: 'Выехать с СТО', reply: 'Удачи на дорогах!', close: true },
       ],
@@ -291,14 +296,14 @@ export class DialogUI {
     this.tree = {
       options: [
         {
-          label: `Заправить полный бак АИ-95 (${fuelText}) — 25 BYN`,
-          reply: !car ? 'Подъезжай на тачке, зальём до отсечки!' : (player.money >= 25 ? 'Полный бак залит, можно валить!' : 'Бабок не хватает, братан!'),
-          effect: () => { if (car && player.money >= 25) { player.money -= 25; car.fuel = 100; } },
+          label: `Заправить полный бак АИ-95 (${fuelText}) — 125 BYN`,
+          reply: !car ? 'Подъезжай на тачке, зальём до отсечки!' : (player.money >= 125 ? 'Полный бак залит, можно валить!' : 'Бабок не хватает, братан!'),
+          effect: () => { if (car && player.money >= 125) { player.money -= 125; car.fuel = 100; } },
         },
         {
-          label: 'Хот-дог + Кофе на заправке (+45 HP) — 14 BYN',
-          reply: player.money >= 14 ? 'Вкуснятина! Силы восстановились (+45 HP).' : 'Мало денег!',
-          effect: () => { if (player.money >= 14) { player.money -= 14; player.hp = Math.min(100, player.hp + 45); } },
+          label: 'Хот-дог + Кофе на заправке (+45 HP) — 8 BYN',
+          reply: player.money >= 8 ? 'Вкуснятина! Силы восстановились (+45 HP).' : 'Мало денег!',
+          effect: () => { if (player.money >= 8) { player.money -= 8; player.hp = Math.min(100, player.hp + 45); } },
         },
         { label: 'Уехать с заправки', reply: 'Счастливого пути!', close: true },
       ],
@@ -306,6 +311,34 @@ export class DialogUI {
     this.nameEl.textContent = place.name;
     this.roleEl.textContent = `АЗС БЕЛОРУСНЕФТЬ • БАЛАНС ${player.money} BYN`;
     this.textEl.textContent = 'Добро пожаловать на Белоруснефть! Заливаем 95-й или берём хот-дог?';
+    this._renderOptions();
+    this.box.classList.remove('hidden');
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  openBusStop(stop, allStops, player, onTravel) {
+    if (this.isOpen) return;
+    this.activeNpc = null;
+    const dests = allStops.filter((s) => s.name !== stop.name).slice(0, 6);
+    this.tree = {
+      options: [
+        ...dests.map((dest) => ({
+          label: `Автобус → ${dest.name} (1 BYN)`,
+          reply: player.money >= 1 ? `Поехали на «${dest.name}»! Осторожно, двери закрываются.` : 'Нет 1 BYN на талончик!',
+          effect: () => {
+            if (player.money >= 1) {
+              player.money -= 1;
+              onTravel(dest);
+            }
+          },
+          close: true,
+        })),
+        { label: 'Отойти от остановки', reply: 'Автобус скоро подойдёт по расписанию.', close: true },
+      ],
+    };
+    this.nameEl.textContent = `Остановка: ${stop.name}`;
+    this.roleEl.textContent = `АВТОБУСНЫЙ ПАРК БАРАНОВИЧИ • ${stop.routes}`;
+    this.textEl.textContent = 'Купи талончик за 1 BYN чтобы доехать на экспрессе до нужного района, или нажми F рядом с проезжающим автобусом МАЗ.';
     this._renderOptions();
     this.box.classList.remove('hidden');
     if (document.pointerLockElement) document.exitPointerLock();

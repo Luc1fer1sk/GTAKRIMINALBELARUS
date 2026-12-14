@@ -37,11 +37,12 @@ function pickLaneOffset(width, laneIdx = 0) {
 export function spawnSpecialVehicles(scene, index, cx, cz) {
   cachedGraph = buildRoadGraph(index);
   const list = [];
-  const nearNodes = cachedGraph.filter((n) => Math.hypot(n.x - cx, n.z - cz) < 750);
+  const nearNodes = cachedGraph.filter((n) => Math.hypot(n.x - cx, n.z - cz) < 950);
 
-  const types = ['civil', 'suv', 'van', 'police', 'civil', 'suv', 'ambulance', 'civil', 'fire', 'police', 'van', 'civil'];
-  for (let i = 0; i < Math.min(95, nearNodes.length); i++) {
-    const node = nearNodes[Math.floor((i * 7) % nearNodes.length)];
+  const types = ['civil', 'civil', 'suv', 'van', 'civil', 'police', 'civil', 'suv', 'van', 'ambulance', 'civil', 'fire', 'civil', 'suv'];
+  const spawnCount = Math.min(180, nearNodes.length);
+  for (let i = 0; i < spawnCount; i++) {
+    const node = nearNodes[Math.floor((i * nearNodes.length) / spawnCount)];
     const edge = node.edges[0];
     const dx = edge.to.x - node.x, dz = edge.to.z - node.z;
     const l = Math.hypot(dx, dz) || 1;
@@ -59,6 +60,9 @@ export function spawnSpecialVehicles(scene, index, cx, cz) {
     car.routeTarget = edge.to;
     car.laneIdx = laneIdx;
     car.laneOff = laneOff;
+    car.currentEdgeCode = edge.code;
+    car.currentEdgeWidth = edge.width;
+    car.yieldTimer = 0;
     list.push(car);
   }
   return list;
@@ -92,12 +96,12 @@ export function updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, n
   for (const c of cars) {
     if (c === currentCar || !c.isTraffic) continue;
 
-    // Если машина трафика уехала дальше 460м — возвращаем на дорогу на безопасной дистанции (180..360м)
-    if (!c.dispatchTarget && !c.exploded && Math.hypot(c.x - targetPos.x, c.z - targetPos.z) > 460 && cachedGraph && cachedGraph.length) {
+    // Если машина трафика уехала дальше 520м — возвращаем на дорогу на безопасной дистанции (160..380м)
+    if (!c.dispatchTarget && !c.exploded && Math.hypot(c.x - targetPos.x, c.z - targetPos.z) > 520 && cachedGraph && cachedGraph.length) {
       for (let tries = 0; tries < 8; tries++) {
         const node = cachedGraph[Math.floor(Math.random() * cachedGraph.length)];
         const d = Math.hypot(node.x - targetPos.x, node.z - targetPos.z);
-        if (d > 180 && d < 360) {
+        if (d > 160 && d < 380) {
           const edge = node.edges[0];
           c.x = node.x; c.z = node.z;
           c.vx = 0; c.vz = 0;
@@ -150,6 +154,38 @@ export function updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, n
         c.routeNode = nextNode;
         c.routeTarget = nextEdge.to;
         c.laneOff = pickLaneOffset(nextEdge.width, c.laneIdx || 0);
+        c.currentEdgeCode = nextEdge.code;
+        c.currentEdgeWidth = nextEdge.width;
+        c.yieldTimer = 0;
+      }
+
+      // Правила приоритета на перекрёстках (главная дорога + помеха справа, с защитой от пробок)
+      if (proj >= l - 15 && proj < l - 2 && c.routeTarget.edges.length >= 3) {
+        const myCode = c.currentEdgeCode ?? 2;
+        const fx = Math.sin(c.heading), fz = Math.cos(c.heading);
+        let shouldYield = false;
+        for (const other of cars) {
+          if (other === c || other.exploded) continue;
+          if (Math.hypot(other.x - c.routeTarget.x, other.z - c.routeTarget.z) > 18) continue;
+          if (Math.abs(other.speed) < 0.8) continue;
+          const ofx = Math.sin(other.heading), ofz = Math.cos(other.heading);
+          const sameOrOpp = Math.abs(fx * ofx + fz * ofz);
+          if (sameOrOpp > 0.78) continue; // не уступаем своей же дороге
+          const otherCode = other.currentEdgeCode ?? 2;
+          // Помеха справа: вектор к другой машине справа от нашего курса (fx * odz - fz * odx < 0 -> справа в left/right-handed)
+          const dxO = other.x - c.x, dzO = other.z - c.z;
+          const onRight = (fx * dzO - fz * dxO) < -1.2;
+          if (otherCode < myCode || (otherCode === myCode && onRight)) {
+            shouldYield = true;
+            break;
+          }
+        }
+        if (shouldYield) {
+          c.yieldTimer = (c.yieldTimer || 0) + dt;
+          if (c.yieldTimer < 3.6) mustStop = true;
+        } else {
+          c.yieldTimer = 0;
+        }
       }
 
       if (trafficLights && trafficLights.shouldStop(c.x, c.z, c.heading)) {
@@ -157,18 +193,31 @@ export function updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, n
       }
     }
 
-    // Проверка препятствия (машины и пешеходы впереди по курсу)
+    // Проверка препятствия + обгон (перестроение на многополосной дороге)
     if (!mustStop) {
       const fx = Math.sin(c.heading), fz = Math.cos(c.heading);
       for (const other of cars) {
         if (other === c) continue;
         const dx = other.x - c.x, dz = other.z - c.z;
         const d2 = dx * dx + dz * dz;
-        if (d2 > 13 * 13) continue;
+        if (d2 > 14 * 14) continue;
         const fwdDot = dx * fx + dz * fz;
         const sideDot = Math.abs(dx * fz - dz * fx);
         const sameDir = fx * Math.sin(other.heading) + fz * Math.cos(other.heading);
         if (fwdDot > 2.2 && sideDot < (sameDir < -0.3 ? 1.1 : 2.1)) {
+          // Если впереди тихоход или припаркованная машина на 4+ полосной дороге — пробуем перестроиться и обогнать!
+          if ((c.currentEdgeWidth || 0) >= 11.5 && Math.abs(other.speed) < 3.5) {
+            const altLane = (c.laneIdx || 0) ^ 1;
+            const altOff = pickLaneOffset(c.currentEdgeWidth, altLane);
+            const rx = -fz, rz = fx;
+            const tx = c.x + rx * (altOff - (c.laneOff || 0)), tz = c.z + rz * (altOff - (c.laneOff || 0));
+            const laneBlocked = cars.some((o2) => o2 !== c && o2 !== other && Math.hypot(o2.x - tx, o2.z - tz) < 8.5);
+            if (!laneBlocked) {
+              c.laneIdx = altLane;
+              c.laneOff = altOff;
+              continue;
+            }
+          }
           mustStop = true;
           break;
         }

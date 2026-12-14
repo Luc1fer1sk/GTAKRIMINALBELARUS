@@ -18,6 +18,72 @@ export async function preloadCarModels() {
 
 const CAR_COLORS = [0xf0f2f5, 0xb71c1c, 0x1565c0, 0x2e7d32, 0xf9a825, 0x263238, 0x5d4037, 0x607d8b, 0x311b92, 0xc62828, 0x1c1e22];
 
+// Реальные марки и модели авто, которые ездят по Барановичам
+export const BARANOVICHI_CARS = {
+  civil: [
+    'VW Passat B5', 'VW Passat B6', 'VW Golf IV', 'Audi A6 C5', 'Audi 80 B4',
+    'Škoda Octavia', 'Renault Logan', 'Geely Emgrand (BelGee)', 'Lada Vesta',
+    'BMW E39 525i', 'Opel Astra G', 'Kia Rio', 'Peugeot 406',
+  ],
+  suv: [
+    'Geely Atlas Pro (BelGee X70)', 'Renault Duster', 'VW Touareg',
+    'Toyota RAV4', 'Lada Niva Legend', 'Hyundai Tucson', 'BMW X5 E53',
+  ],
+  van: [
+    'Маршрутка Mercedes Sprinter №39', 'Маршрутка ГАЗель Next №41',
+    'VW Transporter T5', 'Ford Transit',
+  ],
+  police: ['Geely Emgrand ППС Барановичи', 'Škoda Octavia ГОВД Барановичи', 'УАЗ Патриот Милиция'],
+  ambulance: ['МАЗ-Купава Скорая 103', 'Ford Transit Скорая Барановичи'],
+  fire: ['МАЗ-5337 МЧС Барановичи'],
+  bus: ['МАЗ-103 (Автобус Барановичи)', 'МАЗ-203 (Городской маршрут)'],
+  military: ['МАЗ-5316 В/Ч Барановичи', 'Урал-4320 Армия РБ'],
+  bike: ['Велосипед Аист (ММВЗ)'],
+  scooter: ['Электросамокат Eleven'],
+};
+
+const BY_LETTERS = ['AB', 'AE', 'AK', 'AM', 'AP', 'AT', 'BA', 'BB', 'BE', 'BK', 'BM', 'BP', 'EA', 'EB', 'EE', 'EK', 'HA', 'HB', 'HE', 'HK', 'IA', 'IB', 'IE', 'IK', 'KA', 'KB', 'KE', 'KK', 'MA', 'MB', 'ME', 'MK'];
+const PLATE_TEX_CACHE = [];
+
+export function generateBYPlate(type = 'civil') {
+  const num = String(1000 + Math.floor(Math.random() * 8999));
+  if (type === 'police') return `${num} MI-1`;
+  if (type === 'military') return `${num} MO-1`;
+  if (type === 'van') return `1 TAX ${num}`;
+  const letPair = BY_LETTERS[Math.floor(Math.random() * BY_LETTERS.length)];
+  return `${num} ${letPair}-1`; // 1 — Брестская область (Барановичи)
+}
+
+function getPlateMaterial(plateText, isTaxi = false) {
+  const idx = Math.abs(plateText.split('').reduce((a, c) => a * 31 + c.charCodeAt(0), 7)) % 24;
+  if (PLATE_TEX_CACHE[idx]) return PLATE_TEX_CACHE[idx];
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = isTaxi ? '#ffd54f' : '#f7f8fa';
+  g.fillRect(0, 0, 256, 64);
+  g.strokeStyle = '#111';
+  g.lineWidth = 4;
+  g.strokeRect(2, 2, 252, 60);
+  // Полоса BY слева
+  g.fillStyle = '#c62828';
+  g.fillRect(4, 4, 28, 36);
+  g.fillStyle = '#2e7d32';
+  g.fillRect(4, 40, 28, 20);
+  g.fillStyle = '#fff';
+  g.font = 'bold 14px sans-serif';
+  g.textAlign = 'center';
+  g.fillText('BY', 18, 55);
+  g.fillStyle = '#111';
+  g.font = 'bold 30px monospace';
+  g.textAlign = 'left';
+  g.fillText(plateText, 40, 43);
+  const tex = new THREE.CanvasTexture(c);
+  const mat = new THREE.MeshBasicMaterial({ map: tex });
+  PLATE_TEX_CACHE[idx] = mat;
+  return mat;
+}
+
 function makeBodyGeo(pts, depth = 1.62) {
   const s = new THREE.Shape();
   s.moveTo(pts[0][0], pts[0][1]);
@@ -50,6 +116,11 @@ function getBodyGeo(type) {
       [-2.30, 0.34], [2.30, 0.34], [2.42, 0.85], [2.02, 1.88],
       [1.70, 1.98], [-2.25, 1.98], [-2.35, 0.50],
     ], 1.74);
+  } else if (type === 'bus') {
+    GEO_CACHE[type] = makeBodyGeo([
+      [-4.65, 0.34], [4.65, 0.34], [4.75, 1.15], [4.60, 2.78],
+      [-4.55, 2.78], [-4.72, 0.55],
+    ], 2.26);
   } else if (type === 'fire') {
     GEO_CACHE[type] = makeBodyGeo([
       [-2.72, 0.36], [2.72, 0.36], [2.82, 1.10], [2.62, 2.22],
@@ -110,23 +181,105 @@ function makeDriverInSeat(role = 'civil') {
   return d;
 }
 
+function addInterior(chassis, type) {
+  const dashMat = new THREE.MeshLambertMaterial({ color: 0x1e2229 });
+  const seatMat = new THREE.MeshLambertMaterial({ color: type === 'bus' ? 0x1565c0 : 0x2c3038 });
+  const gaugeMat = new THREE.MeshBasicMaterial({ color: 0x4fc3f7 });
+  const railMat = new THREE.MeshLambertMaterial({ color: 0xfbc02d });
+
+  if (type === 'bus') {
+    // Салон автобуса МАЗ: кабина водителя, руль, 2 ряда кресел и жёлтые поручни
+    chassis.add(box(1.9, 0.08, 8.6, dashMat, 0, 0.42, 0));
+    chassis.add(box(0.95, 0.52, 0.45, dashMat, 0.42, 0.92, 4.15));
+    chassis.add(box(0.32, 0.14, 0.04, gaugeMat, 0.42, 1.12, 3.92));
+    const swGroup = new THREE.Group();
+    swGroup.position.set(0.45, 1.24, 3.75);
+    swGroup.rotation.x = 0.65;
+    const swRing = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.024, 8, 16), dashMat);
+    swGroup.add(swRing);
+    chassis.add(swGroup);
+    for (let z = -3.6; z <= 2.6; z += 1.05) {
+      chassis.add(box(0.62, 0.48, 0.48, seatMat, -0.62, 0.72, z));
+      chassis.add(box(0.62, 0.58, 0.12, seatMat, -0.62, 1.15, z - 0.18));
+      chassis.add(box(0.62, 0.48, 0.48, seatMat, 0.62, 0.72, z));
+      chassis.add(box(0.62, 0.58, 0.12, seatMat, 0.62, 1.15, z - 0.18));
+      chassis.add(box(0.04, 2.0, 0.04, railMat, -0.25, 1.45, z));
+      chassis.add(box(0.04, 2.0, 0.04, railMat, 0.25, 1.45, z));
+    }
+    return swGroup;
+  }
+
+  const zDash = (type === 'van' || type === 'ambulance') ? 1.55 : type === 'fire' ? 2.05 : 0.78;
+  const zSeat = zDash - 0.58;
+  const yBase = (type === 'van' || type === 'ambulance' || type === 'fire') ? 0.65 : 0.45;
+  // Торпедо и приборная панель
+  chassis.add(box(1.38, 0.26, 0.36, dashMat, 0, yBase + 0.34, zDash));
+  chassis.add(box(0.32, 0.11, 0.04, gaugeMat, 0.36, yBase + 0.44, zDash - 0.18));
+  // Центральная консоль и рычаг КПП
+  chassis.add(box(0.22, 0.22, 0.85, dashMat, 0, yBase + 0.14, zDash - 0.52));
+  // Передние и задние сиденья
+  chassis.add(box(0.46, 0.22, 0.48, seatMat, 0.36, yBase + 0.12, zSeat));
+  chassis.add(box(0.46, 0.52, 0.12, seatMat, 0.36, yBase + 0.42, zSeat - 0.20));
+  chassis.add(box(0.46, 0.22, 0.48, seatMat, -0.36, yBase + 0.12, zSeat));
+  chassis.add(box(0.46, 0.52, 0.12, seatMat, -0.36, yBase + 0.42, zSeat - 0.20));
+  chassis.add(box(1.26, 0.24, 0.48, seatMat, 0, yBase + 0.14, zSeat - 0.92));
+  chassis.add(box(1.26, 0.52, 0.12, seatMat, 0, yBase + 0.44, zSeat - 1.12));
+
+  // Руль (крутится при повороте)
+  const swGroup = new THREE.Group();
+  swGroup.position.set(0.36, yBase + 0.44, zDash - 0.26);
+  swGroup.rotation.x = 0.45;
+  swGroup.add(new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.02, 8, 16), dashMat));
+  swGroup.add(box(0.26, 0.03, 0.02, dashMat, 0, 0, 0));
+  chassis.add(swGroup);
+  return swGroup;
+}
+
+function addHeadlightBeams(chassis, type) {
+  const g = new THREE.Group();
+  const zF = type === 'bus' ? 4.75 : type === 'fire' ? 2.75 : (type === 'van' || type === 'ambulance') ? 2.38 : 2.15;
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0xfff3c4,
+    transparent: true,
+    opacity: 0.20,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const beamGeo = new THREE.ConeGeometry(1.55, 11.5, 12, 1, true);
+  beamGeo.rotateX(-Math.PI / 2);
+  beamGeo.translate(0, 0, 5.75);
+  for (const sx of [-0.62, 0.62]) {
+    const b = new THREE.Mesh(beamGeo, mat);
+    b.position.set(sx, 0.56, zF);
+    b.rotation.x = 0.08;
+    g.add(b);
+  }
+  g.visible = false;
+  chassis.add(g);
+  return g;
+}
+
 /**
- * type: 'civil' | 'suv' | 'van' | 'police' | 'ambulance' | 'fire'
+ * type: 'civil' | 'suv' | 'van' | 'police' | 'ambulance' | 'fire' | 'bus'
  */
-export function makeCarModel(color, type = 'civil', hasDriver = true) {
+export function makeCarModel(color, type = 'civil', hasDriver = true, plateText = '4821 BK-1') {
   const isTwo = type === 'bike' || type === 'scooter';
   const root = new THREE.Group();
-  root.add(makeCarShadow(isTwo ? 0.8 : (type === 'fire' ? 2.8 : 2.5), isTwo ? 1.8 : (type === 'fire' ? 6.0 : 4.9)));
+  root.add(makeCarShadow(
+    isTwo ? 0.8 : type === 'bus' ? 3.1 : (type === 'fire' ? 2.8 : 2.5),
+    isTwo ? 1.8 : type === 'bus' ? 10.2 : (type === 'fire' ? 6.0 : 4.9)
+  ));
   const chassis = new THREE.Group();
   root.add(chassis);
 
   const driver = makeDriverInSeat(type);
+  if (type === 'bus') driver.position.set(0.08, 0.12, 3.35);
   driver.visible = !isTwo && hasDriver;
   chassis.add(driver);
   root.userData.driver = driver;
   root.userData.chassis = chassis;
 
-  const rWheel = type === 'scooter' ? 0.13 : type === 'bike' ? 0.34 : type === 'military' ? 0.44 : (type === 'suv' || type === 'fire') ? 0.39 : 0.35;
+  const rWheel = type === 'scooter' ? 0.13 : type === 'bike' ? 0.34 : (type === 'military' || type === 'bus') ? 0.44 : (type === 'suv' || type === 'fire') ? 0.39 : 0.35;
   root.userData.wheelR = rWheel;
 
   // Если .glb модель загружена — используем её!
@@ -181,12 +334,22 @@ export function makeCarModel(color, type = 'civil', hasDriver = true) {
     root.userData.tails = tails.length ? tails : null;
     root.userData.sirens = sirens.length ? sirens : null;
     root.userData.wheels = wheelKeys.map((k) => wheelGroups[k]).filter(Boolean);
+    if (!isTwo) {
+      root.userData.steeringWheel = addInterior(chassis, type);
+      root.userData.headBeams = addHeadlightBeams(chassis, type);
+      const pMat = getPlateMaterial(plateText, type === 'van');
+      const zF = type === 'fire' ? 2.75 : (type === 'van' || type === 'ambulance') ? 2.38 : 2.16;
+      const zR = type === 'fire' ? -2.75 : (type === 'van' || type === 'ambulance') ? -2.34 : -2.14;
+      chassis.add(box(0.54, 0.13, 0.03, pMat, 0, 0.37, zF));
+      chassis.add(box(0.54, 0.13, 0.03, pMat, 0, 0.41, zR));
+    }
     return root;
   }
 
   const bodyColor = type === 'police' ? 0xf4f7fa
     : type === 'ambulance' ? 0xfafafa
     : type === 'fire' ? 0xc62828
+    : type === 'bus' ? 0x2e7d32
     : type === 'van' ? 0xfbc02d // жёлтая белорусская маршрутка!
     : color;
 
@@ -198,15 +361,31 @@ export function makeCarModel(color, type = 'civil', hasDriver = true) {
   const chromeMat = new THREE.MeshStandardMaterial({ color: 0xdce0e5, roughness: 0.18, metalness: 0.85 });
   const lightMat = new THREE.MeshBasicMaterial({ color: 0xfff8d0 });
   const rearMat = new THREE.MeshBasicMaterial({ color: 0xaa1010 });
-  const plateMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const plateMat = getPlateMaterial(plateText, type === 'van');
 
   const body = new THREE.Mesh(getBodyGeo(type), bodyMat);
   chassis.add(body);
 
-  const isTall = type === 'ambulance' || type === 'van' || type === 'fire';
+  const isTall = type === 'ambulance' || type === 'van' || type === 'fire' || type === 'bus';
   const isFire = type === 'fire';
+  const isBus = type === 'bus';
 
-  if (isTall) {
+  if (isBus) {
+    // Городской автобус МАЗ-103 Барановичи: окна, табло маршрута, жёлтая полоса и салон внутри
+    chassis.add(box(2.14, 0.92, 0.08, glassMat, 0, 1.85, 4.65, -0.10));
+    chassis.add(box(2.30, 0.95, 7.9, glassMat, 0, 1.88, -0.2));
+    chassis.add(box(1.50, 0.24, 0.08, new THREE.MeshBasicMaterial({ color: 0x111111 }), 0, 2.54, 4.63));
+    chassis.add(box(1.36, 0.16, 0.04, new THREE.MeshBasicMaterial({ color: 0xffb300 }), 0, 2.54, 4.66));
+    chassis.add(box(2.32, 0.22, 9.1, new THREE.MeshBasicMaterial({ color: 0xfbc02d }), 0, 0.88, 0));
+    chassis.add(box(0.38, 0.18, 0.08, lightMat, -0.82, 0.68, 4.72));
+    chassis.add(box(0.38, 0.18, 0.08, lightMat, 0.82, 0.68, 4.72));
+    const tailL = box(0.38, 0.18, 0.08, rearMat.clone(), -0.82, 0.72, -4.68);
+    const tailR = box(0.38, 0.18, 0.08, rearMat.clone(), 0.82, 0.72, -4.68);
+    chassis.add(tailL, tailR);
+    chassis.add(box(0.54, 0.13, 0.03, plateMat, 0, 0.44, 4.74));
+    chassis.add(box(0.54, 0.13, 0.03, plateMat, 0, 0.48, -4.70));
+    root.userData.tails = [tailL, tailR];
+  } else if (isTall) {
     const zF = isFire ? 2.74 : 2.34;
     const zR = isFire ? -2.74 : -2.32;
     // Вынесено чуть наружу (+0.04), чтобы не было z-fighting с кузовом
@@ -230,7 +409,12 @@ export function makeCarModel(color, type = 'civil', hasDriver = true) {
       blueLamp.position.set(0, 2.10, zF - 0.7);
       chassis.add(blueLamp);
       root.userData.sirens = [blueLamp];
-    } else if (type === 'fire') {
+    } else if (type === 'bus') {
+    GEO_CACHE[type] = makeBodyGeo([
+      [-4.65, 0.34], [4.65, 0.34], [4.75, 1.15], [4.60, 2.78],
+      [-4.55, 2.78], [-4.72, 0.55],
+    ], 2.26);
+  } else if (type === 'fire') {
       const whiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
       chassis.add(box(2.04, 0.20, 5.2, whiteMat, 0, 0.98, 0));
       chassis.add(box(0.75, 0.12, 3.8, chromeMat, 0, 2.36, -0.45));
@@ -281,13 +465,18 @@ export function makeCarModel(color, type = 'civil', hasDriver = true) {
     }
   }
 
+  if (!isTwo) {
+    root.userData.steeringWheel = addInterior(chassis, type);
+    root.userData.headBeams = addHeadlightBeams(chassis, type);
+  }
+
   // Колёса с литыми дисками
   const wheelGeo = new THREE.CylinderGeometry(rWheel, rWheel, 0.27, 20);
   wheelGeo.rotateZ(Math.PI / 2);
   const rimGeo = new THREE.CylinderGeometry(rWheel * 0.62, rWheel * 0.62, 0.285, 12);
   rimGeo.rotateZ(Math.PI / 2);
-  const zWheel = isFire ? 1.65 : isTall ? 1.48 : 1.32;
-  const xWheel = isTall ? 0.93 : 0.87;
+  const zWheel = isBus ? 2.85 : isFire ? 1.65 : isTall ? 1.48 : 1.32;
+  const xWheel = isBus ? 1.10 : isTall ? 0.93 : 0.87;
   const wheels = [];
   for (const [x, z] of [[-xWheel, zWheel], [xWheel, zWheel], [-xWheel, -zWheel], [xWheel, -zWheel]]) {
     const pivot = new THREE.Group();
@@ -309,18 +498,21 @@ export function makeCarModel(color, type = 'civil', hasDriver = true) {
 const GEAR_MAX = [12.5, 23.0, 34.5, 44.5, 52.5];
 
 export class Car {
-  constructor(scene, x, z, heading, color, type = 'civil', hasDriver = false) {
+  constructor(scene, x, z, heading, color, type = 'civil', hasDriver = false, modelName = null) {
     this.type = type;
     this.isTwoWheeler = type === 'bike' || type === 'scooter';
+    const pool = BARANOVICHI_CARS[type] || BARANOVICHI_CARS.civil;
+    this.modelName = modelName || pool[Math.floor(Math.random() * pool.length)];
+    this.plate = this.isTwoWheeler ? 'БЕЗ НОМЕРА' : generateBYPlate(type);
     this.color = color ?? CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)];
-    this.mesh = makeCarModel(this.color, type, hasDriver);
+    this.mesh = makeCarModel(this.color, type, hasDriver, this.plate);
     scene.add(this.mesh);
     this.x = x; this.y = 0; this.z = z;
     this.vx = 0; this.vy = 0; this.vz = 0;
     this.heading = heading;
     this.steer = 0;
-    this.radius = this.isTwoWheeler ? 0.72 : (type === 'fire' || type === 'military') ? 2.45 : 1.98;
-    this.mass = this.isTwoWheeler ? 0.18 : type === 'military' ? 4.4 : type === 'fire' ? 3.8 : (type === 'ambulance' || type === 'van') ? 2.1 : type === 'suv' ? 1.7 : 1.25;
+    this.radius = this.isTwoWheeler ? 0.72 : type === 'bus' ? 3.4 : (type === 'fire' || type === 'military') ? 2.45 : 1.98;
+    this.mass = this.isTwoWheeler ? 0.18 : type === 'bus' ? 6.5 : type === 'military' ? 4.4 : type === 'fire' ? 3.8 : (type === 'ambulance' || type === 'van') ? 2.1 : type === 'suv' ? 1.7 : 1.25;
     this.wheelSpin = 0;
     this.pitch = 0;
     this.roll = 0;
@@ -377,6 +569,12 @@ export class Car {
 
   setDriverVisible(v) {
     if (this.mesh.userData.driver) this.mesh.userData.driver.visible = !this.isTwoWheeler && v;
+  }
+
+  setNightMode(isNight) {
+    if (this.mesh.userData.headBeams) {
+      this.mesh.userData.headBeams.visible = isNight && !this.exploded;
+    }
   }
 
   get speed() {
@@ -571,6 +769,9 @@ export class Car {
       w[i].rotation.x = this.wheelSpin;
       if (i < (this.isTwoWheeler ? 1 : 2)) w[i].rotation.y = this.steer * 0.5;
       w[i].rotation.order = 'YXZ';
+    }
+    if (this.mesh.userData.steeringWheel) {
+      this.mesh.userData.steeringWheel.rotation.z = -this.steer * 1.4;
     }
 
     const tails = this.mesh.userData.tails;

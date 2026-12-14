@@ -14,6 +14,8 @@ import { EffectsSystem } from './world/effects.js';
 import { TaxiJob } from './world/jobs.js';
 import { TrainSystem } from './world/trains.js';
 import { CityPlaces } from './world/places.js';
+import { BusSystem } from './world/buses.js';
+import { CityFeed } from './world/cityFeed.js';
 import { MapRenderer, findRoadRoute } from './ui/map.js';
 import { DialogUI } from './ui/dialog.js';
 import { PhoneUI } from './ui/phone.js';
@@ -130,6 +132,8 @@ async function main() {
   const taxi = new TaxiJob(scene, index);
   const trains = new TrainSystem(scene, map);
   const places = new CityPlaces(scene);
+  const buses = new BusSystem(scene, index);
+  const cityFeed = new CityFeed();
   const mapRenderer = new MapRenderer(map);
   $('loading-bar').style.width = '100%';
 
@@ -147,7 +151,7 @@ async function main() {
   cars.push(new Car(scene, -1010, -1700, 0, 0x2674d1, 'bike', false));
   cars.push(new Car(scene, 1755, -1580, 0, 0x10c96c, 'scooter', false));
   player.x = sx + sfz * 5; player.z = sz - sfx * 5; player.heading = sh;
-  for (const p of index.parkingSpots(200, 42)) {
+  for (const p of index.parkingSpots(360, 42)) {
     const r = Math.random();
     const tp = r < 0.08 ? 'scooter' : r < 0.16 ? 'bike' : r < 0.36 ? 'suv' : 'civil';
     cars.push(new Car(scene, p.x, p.z, p.heading, undefined, tp, false));
@@ -170,6 +174,7 @@ async function main() {
 
   // ---------- Розыск, диалоги, задержание в ближайшем ГОВД и вызов служб ----------
   let wanted = 0;
+  let wantedEscapeTimer = 0;
   let arrestCooldown = 0;
   let militaryCooldown = 0;
   let opgTimer = 25;
@@ -203,6 +208,7 @@ async function main() {
     // Звезда даётся только если взорвалась машина игрока или прямо рядом с ним
     if (wasPlayerCar || d < 16) {
       gameState.addWanted(1);
+      cityFeed.reportEvent('explosion', index.nearestPlace(car.x, car.z) || 'Центр');
       showToast('ВЗРЫВ ДВИГАТЕЛЯ! Вызывайте МЧС (3)!', 4);
     }
   }
@@ -228,9 +234,14 @@ async function main() {
 
   const gameState = {
     player,
+    cityFeed,
     get wanted() { return wanted; },
     setWanted(v) { wanted = Math.max(0, Math.min(5, v)); },
-    addWanted(dv) { wanted = Math.max(0, Math.min(5, wanted + dv)); },
+    addWanted(dv) {
+      const prev = wanted;
+      wanted = Math.max(0, Math.min(5, wanted + dv));
+      if (prev === 0 && wanted > 0) cityFeed.reportEvent('wanted', lastDistrict || 'Центр');
+    },
   };
   const dialog = new DialogUI(gameState);
 
@@ -242,27 +253,74 @@ async function main() {
     { name: 'Ночь', sky: 0x0a101d, top: 0x050811, bot: 0x162238, sunCol: 0x5c7aa8, sunInt: 0.45, hemiInt: 0.48 },
   ];
 
+  // Ночное освещение: пул 8 реальных уличных фонарей + реальные фары (SpotLight) машины игрока
+  const streetLights = Array.from({ length: 8 }, () => {
+    const l = new THREE.PointLight(0xffb74d, 26, 34, 1.5);
+    l.visible = false;
+    scene.add(l);
+    return l;
+  });
+  const headSpot = new THREE.SpotLight(0xfff6dd, 55, 55, 0.48, 0.55, 1.3);
+  headSpot.visible = false;
+  scene.add(headSpot, headSpot.target);
+
+  function applyNightLighting(isNight) {
+    if (cityGroup.userData.bulbMat) {
+      cityGroup.userData.bulbMat.color.setHex(isNight ? 0xffd570 : 0x9ea5ad);
+    }
+    for (const c of cars) c.setNightMode(isNight);
+    for (const b of buses.buses) b.setNightMode(isNight);
+    if (!isNight) {
+      for (const l of streetLights) l.visible = false;
+      headSpot.visible = false;
+    }
+  }
+
   const phone = new PhoneUI({
+    cityFeed,
     getInfo: () => ({
       money: player.money,
+      hp: player.hp,
+      wanted,
+      district: lastDistrict || 'Центр',
       opg: npcs.filter((n) => n.inOPG).length,
       timeName: TIME_PRESETS[timeMode].name,
     }),
-    deliverCar: () => {
-      if (player.money < 35) return 'Нужно 35 BYN!';
-      player.money -= 35;
+    deliverCar: (opts = {}) => {
+      const cost = opts.cost ?? 35;
+      if (player.money < cost) return `Нужно ${cost} BYN!`;
+      player.money -= cost;
       const p = activePos();
       const res = index.resolveCircle(p.x + 5, p.z + 5, 2.2);
-      const car = new Car(scene, res.x, res.z, player.heading, 0x141619, 'civil', false);
-      car.engineLevel = 1;
-      car.addSpoiler();
+      const car = new Car(
+        scene,
+        res.x,
+        res.z,
+        player.heading,
+        opts.color ?? 0x141619,
+        opts.type ?? 'civil',
+        false,
+        opts.modelName ?? 'BMW E39 525i'
+      );
+      if (opts.stage) {
+        car.engineLevel = opts.stage;
+        car.addSpoiler();
+      }
       cars.push(car);
-      showToast('Доставлен личный Чёрный Бумер (Stage 1)!', 3.5);
-      return 'Бумер доставлен рядом!';
+      cityFeed.reportEvent('buy_car', lastDistrict || 'Центр');
+      showToast(`Доставлен: ${car.modelName} [${car.plate}]`, 3.5);
+      return `${car.modelName} доставлен!`;
+    },
+    buyMedkit: () => {
+      if (player.hp >= 100) return 'Здоровье уже 100 HP!';
+      if (player.money < 18) return 'Нужно 18 BYN!';
+      player.money -= 18;
+      player.hp = Math.min(100, player.hp + 50);
+      return `Аптечка использована (HP: ${player.hp})`;
     },
     callOPG: () => {
-      if (player.money < 40) return 'Нужно 40 BYN!';
-      player.money -= 40;
+      if (player.money < 120) return 'Нужно 120 BYN!';
+      player.money -= 120;
       const p = activePos();
       for (const ox of [-3.5, 3.5]) {
         const res = index.resolveCircle(p.x + ox, p.z - 3.5, 0.8);
@@ -275,7 +333,7 @@ async function main() {
     },
     clearWantedByPhone: () => {
       if (wanted === 0) return 'У тебя и так нет розыска!';
-      const cost = wanted * 45;
+      const cost = wanted * 150;
       if (player.money < cost) return `Нужно ${cost} BYN!`;
       player.money -= cost;
       wanted = 0;
@@ -290,6 +348,7 @@ async function main() {
     dispatch: (tp) => {
       const p = activePos();
       dispatchService(scene, index, cars, npcs, p.x, p.z, tp);
+      cityFeed.reportEvent(`dispatch_${tp}`, lastDistrict || 'Центр');
       return tp === 'police' ? '102: наряд выехал' : tp === 'ambulance' ? '103: скорая в пути' : '101: МЧС выехали';
     },
     cycleTime: () => {
@@ -302,6 +361,7 @@ async function main() {
       sun.color.setHex(pr.sunCol);
       sun.intensity = pr.sunInt;
       hemi.intensity = pr.hemiInt;
+      applyNightLighting(timeMode === 2);
       return `Время: ${pr.name}`;
     },
   });
@@ -319,6 +379,10 @@ async function main() {
       else if (e.code === 'Digit2') dialog.choose(1);
       else if (e.code === 'Digit3') dialog.choose(2);
       else if (e.code === 'Digit4') dialog.choose(3);
+      return;
+    }
+    if (document.activeElement?.tagName === 'INPUT') {
+      if (e.code === 'Escape') document.activeElement.blur();
       return;
     }
     if (e.code === 'KeyP' || e.code === 'Tab') {
@@ -339,13 +403,17 @@ async function main() {
 
     keys.add(e.code);
     if (e.code === 'KeyF' && !paused) toggleCar();
+    if (e.code === 'KeyC' && !paused && (currentCar || passengerBus)) {
+      cockpitCam = !cockpitCam;
+      showToast(cockpitCam ? 'Вид из салона (C — вернуть)' : 'Камера снаружи', 2);
+    }
     if (e.code === 'KeyH' && !paused) {
       if (player.hp >= 100) showToast('Здоровье и так 100 HP!');
-      else if (player.money < 25) showToast('На аптечку нужно 25 BYN!');
+      else if (player.money < 18) showToast('На аптечку нужно 18 BYN!');
       else {
-        player.money -= 25;
+        player.money -= 18;
         player.hp = Math.min(100, player.hp + 45);
-        showToast('Использована аптечка (+45 HP, -25 BYN)');
+        showToast('Использована аптечка (+45 HP, -18 BYN)');
       }
     }
     if (e.code === 'KeyT' && !paused && currentCar) {
@@ -372,7 +440,17 @@ async function main() {
         dialog.openAZS(pl, currentCar, player);
         return;
       }
-      if (!currentCar) {
+      const stopNear = !currentCar && !passengerBus ? buses.nearestStop(p.x, p.z, 8.5) : null;
+      if (stopNear) {
+        dialog.openBusStop(stopNear, buses.stops, player, (dest) => {
+          player.x = dest.x;
+          player.z = dest.z;
+          player.y = 0;
+          showToast(`Вы приехали на остановку «${dest.name}» (-1 BYN)`, 3.5);
+        });
+        return;
+      }
+      if (!currentCar && !passengerBus) {
         const npc = nearestNPC(3.8);
         if (npc) dialog.open(npc);
       }
@@ -510,7 +588,18 @@ async function main() {
   });
 
   let currentCar = null;
-  function activePos() { return currentCar ?? player; }
+  let passengerBus = null;
+  let cockpitCam = false;
+  function activePos() { return currentCar ?? passengerBus ?? player; }
+
+  function nearestBus(maxD) {
+    let best = null, bd = maxD;
+    for (const b of buses.buses) {
+      const d = Math.hypot(b.x - player.x, b.z - player.z);
+      if (d < bd) { bd = d; best = b; }
+    }
+    return best;
+  }
 
   function nearestCar(maxD) {
     let best = null, bd = maxD;
@@ -532,6 +621,17 @@ async function main() {
   }
 
   function toggleCar() {
+    if (passengerBus) {
+      const b = passengerBus;
+      player.x = b.x - Math.cos(b.heading) * 2.6;
+      player.z = b.z + Math.sin(b.heading) * 2.6;
+      player.y = b.y;
+      passengerBus = null;
+      cockpitCam = false;
+      player.setVisible(true);
+      showToast('Вы вышли из автобуса', 2);
+      return;
+    }
     if (currentCar) {
       if (Math.abs(currentCar.speed) > 4) return;
       const c = currentCar;
@@ -552,8 +652,19 @@ async function main() {
         }
       }
       currentCar = null;
+      cockpitCam = false;
       player.setVisible(true);
     } else {
+      const b = nearestBus(6.2);
+      if (b && !b.exploded) {
+        if (player.money < 1) { showToast('Нужен 1 BYN на проезд в автобусе!'); return; }
+        player.money -= 1;
+        passengerBus = b;
+        player.setVisible(false);
+        camYaw = b.heading;
+        showToast(`Вы сели в ${b.modelName} (-1 BYN) • C — салон, F — выйти`, 3.5);
+        return;
+      }
       const c = nearestCar(4.2);
       if (c && !c.exploded) {
         if (c.isTraffic) {
@@ -566,6 +677,7 @@ async function main() {
         currentCar = c;
         player.setVisible(c.isTwoWheeler);
         camYaw = c.heading;
+        showToast(`${c.modelName}${c.isTwoWheeler ? '' : ` [${c.plate}]`}`, 2.5);
         // Если машина не двухколёсная — до 3 бойцов ОПГ садятся с тобой!
         if (!c.isTwoWheeler) {
           let seats = 3;
@@ -602,13 +714,22 @@ async function main() {
       jump: keys.has('Space'),
     };
 
-    if (!paused && !dialog.isOpen && !phone.isOpen) {
+    if (!paused && !dialog.isOpen) {
       if (cityGroup.userData.waterMaterial) {
         cityGroup.userData.waterMaterial.uniforms.uTime.value = clock.elapsedTime;
       }
       const pNow = activePos();
       trafficLights.update(clock.elapsedTime, pNow.x, pNow.z);
       trains.update(dt, currentCar, player);
+      buses.update(dt, index, effects, passengerBus, (st) => {
+        showToast(`Остановка: ${st.name} (F — выйти)`, 3.5);
+      });
+      if (passengerBus) {
+        player.x = passengerBus.x;
+        player.y = passengerBus.y + 0.5;
+        player.z = passengerBus.z;
+        player.heading = passengerBus.heading;
+      }
       effects.update(dt);
       if (arrestCooldown > 0) arrestCooldown -= dt;
       if (militaryCooldown > 0) militaryCooldown -= dt;
@@ -634,10 +755,11 @@ async function main() {
         }
       }
       const targetPos = activePos();
+      cityFeed.update(dt, npcs, (x, z) => index.nearestPlace(x, z));
       updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, npcs, wanted, trafficLights, effects, handleCarExplosion);
-      updateNPCSocialAndCrowd(npcs, index, targetPos.x, targetPos.z, cars, wanted, player.hp);
+      updateNPCSocialAndCrowd(npcs, index, targetPos.x, targetPos.z, cars, wanted, player.hp, cityFeed);
       for (const n of npcs) {
-        n.update(dt, index, targetPos, wanted);
+        n.update(dt, index, targetPos, wanted, trafficLights);
         if (n.hitCooldown > 0) n.hitCooldown -= dt;
         if (n.hostile && !currentCar && n.knockedTimer <= 0 && n.hitCooldown <= 0 && Math.hypot(n.x - player.x, n.z - player.z) < 1.7) {
           n.hitCooldown = 1.2;
@@ -657,6 +779,25 @@ async function main() {
       resolveCollisions(cars, currentCar, npcs, player, (dv) => gameState.addWanted(dv), effects);
 
       // Свободная езда в стиле GTA: без штрафов ГАИ за скорость и красный свет!
+
+      // Сброс розыска (если 18 сек рядом в 95м нет милиции и патрульных машин)
+      if (wanted > 0) {
+        const copNear = npcs.some((n) => (n.role === 'police' || (n.role === 'military' && wanted >= 3)) && n.knockedTimer <= 0 && Math.hypot(n.x - targetPos.x, n.z - targetPos.z) < 95)
+          || cars.some((c) => c.type === 'police' && !c.exploded && Math.hypot(c.x - targetPos.x, c.z - targetPos.z) < 95);
+        if (copNear) {
+          wantedEscapeTimer = 0;
+        } else {
+          wantedEscapeTimer += dt;
+          if (wantedEscapeTimer >= 18) {
+            wanted = 0;
+            wantedEscapeTimer = 0;
+            showToast('Вы оторвались от погони ГОВД!', 3.5);
+            cityFeed.addPost('Сводка ГОВД 102', 'Данил Мельник скрылся во дворах, перехват снят.', lastDistrict || 'Центр', false);
+          }
+        }
+      } else {
+        wantedEscapeTimer = 0;
+      }
 
       // Проверка проникновения на территорию воинской части (тревога + 4★!)
       if (militaryCooldown <= 0) {
@@ -697,7 +838,7 @@ async function main() {
         opgTimer = 25;
         const opgCount = npcs.filter((n) => n.inOPG).length;
         if (opgCount > 0) {
-          const share = opgCount * 15;
+          const share = opgCount * 50;
           player.money += share;
           showToast(`ОПГ «Барановичи» (${opgCount} чел.) принесла долю: +${share} BYN`, 3.5);
         }
@@ -731,26 +872,38 @@ async function main() {
     // камера и позиция игрока/машины (учитывая высоту на мосту)
     const target = activePos();
     const baseY = target.y || 0;
-    let dist, height;
-    if (currentCar) {
-      dist = 8.5 + Math.abs(currentCar.speed) * 0.06; height = baseY + 1.6;
-      if (performance.now() - lastMouse > 1500 && Math.abs(currentCar.speed) > 1) {
-        let diff = currentCar.heading - camYaw;
-        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-        camYaw += diff * Math.min(1, dt * 2.5);
-        camPitch += (0.22 - camPitch) * Math.min(1, dt * 2);
-      }
+    const veh = currentCar || passengerBus;
+    if (veh && cockpitCam && !veh.isTwoWheeler) {
+      const fx = Math.sin(veh.heading), fz = Math.cos(veh.heading);
+      const rx = fz, rz = -fx;
+      const seatOffX = passengerBus ? -0.45 : 0.36;
+      const seatOffZ = passengerBus ? 1.4 : 0.12;
+      const eyeY = baseY + (passengerBus ? 1.75 : 1.18);
+      camPos.set(veh.x + rx * seatOffX + fx * seatOffZ, eyeY, veh.z + rz * seatOffX + fz * seatOffZ);
+      camTarget.set(camPos.x + fx * 12, eyeY - 0.18, camPos.z + fz * 12);
     } else {
-      dist = 4.5; height = baseY + 1.7;
+      let dist, height;
+      if (veh) {
+        dist = (passengerBus ? 13.5 : 8.5) + Math.abs(veh.speed) * 0.06;
+        height = baseY + (passengerBus ? 2.4 : 1.6);
+        if (performance.now() - lastMouse > 1500 && Math.abs(veh.speed) > 1) {
+          let diff = veh.heading - camYaw;
+          diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+          camYaw += diff * Math.min(1, dt * 2.5);
+          camPitch += (0.22 - camPitch) * Math.min(1, dt * 2);
+        }
+      } else {
+        dist = 4.5; height = baseY + 1.7;
+      }
+      camTarget.set(target.x, height, target.z);
+      const cp = Math.cos(camPitch);
+      camPos.set(
+        target.x - Math.sin(camYaw) * cp * dist,
+        height + Math.sin(camPitch) * dist + 0.6,
+        target.z - Math.cos(camYaw) * cp * dist,
+      );
+      if (camPos.y < baseY + 0.5) camPos.y = baseY + 0.5;
     }
-    camTarget.set(target.x, height, target.z);
-    const cp = Math.cos(camPitch);
-    camPos.set(
-      target.x - Math.sin(camYaw) * cp * dist,
-      height + Math.sin(camPitch) * dist + 0.6,
-      target.z - Math.cos(camYaw) * cp * dist,
-    );
-    if (camPos.y < baseY + 0.5) camPos.y = baseY + 0.5;
     if (shake > 0) {
       camPos.x += (Math.random() - 0.5) * shake; camPos.y += (Math.random() - 0.5) * shake;
       shake = Math.max(0, shake - dt * 2);
@@ -761,6 +914,36 @@ async function main() {
     // Тень от солнца следует за игроком
     sun.position.set(target.x - 120, 180, target.z + 90);
     sun.target.position.set(target.x, 0, target.z);
+
+    // Ночная жизнь: реальный свет от ближайших 8 уличных фонарей и фар машины игрока
+    if (timeMode === 2) {
+      const lamps = cityGroup.userData.lampPositions;
+      if (lamps && lamps.length) {
+        const nearest = [];
+        for (let i = 0; i < lamps.length; i++) {
+          const lx = lamps[i][0], lz = lamps[i][1];
+          const d2 = (lx - target.x) ** 2 + (lz - target.z) ** 2;
+          if (d2 < 95 * 95) nearest.push({ x: lx, z: lz, d2 });
+        }
+        nearest.sort((a, b) => a.d2 - b.d2);
+        for (let i = 0; i < streetLights.length; i++) {
+          if (i < nearest.length) {
+            streetLights[i].position.set(nearest[i].x, 6.8, nearest[i].z);
+            streetLights[i].visible = true;
+          } else {
+            streetLights[i].visible = false;
+          }
+        }
+      }
+      if (veh && !veh.isTwoWheeler && !veh.exploded) {
+        const fx = Math.sin(veh.heading), fz = Math.cos(veh.heading);
+        headSpot.position.set(veh.x + fx * 2.1, (veh.y || 0) + 0.85, veh.z + fz * 2.1);
+        headSpot.target.position.set(veh.x + fx * 22, (veh.y || 0) + 0.1, veh.z + fz * 22);
+        headSpot.visible = true;
+      } else {
+        headSpot.visible = false;
+      }
+    }
 
     composer.render();
 
@@ -798,10 +981,15 @@ async function main() {
         const hint = $('hint');
         const pCur = activePos();
         const placeNear = places.nearest(pCur.x, pCur.z, 7.5);
-        const npcNear = !currentCar ? nearestNPC(3.8) : null;
+        const stopNear = !currentCar && !passengerBus ? buses.nearestStop(pCur.x, pCur.z, 8.5) : null;
+        const busNear = !currentCar && !passengerBus ? nearestBus(6.2) : null;
+        const npcNear = !currentCar && !passengerBus ? nearestNPC(3.8) : null;
         if (toastTimer > 0) { hint.textContent = toastText; hint.classList.remove('hidden'); }
+        else if (passengerBus) { hint.textContent = `${passengerBus.modelName} • C — салон • F — выйти`; hint.classList.remove('hidden'); }
         else if (currentCar && currentCar.inWater) { hint.textContent = 'Машина тонет! Жми F, чтобы выплыть!'; hint.classList.remove('hidden'); }
         else if (currentCar && !currentCar.isTwoWheeler && currentCar.fuel <= 0) { hint.textContent = 'Кончился бензин! Ищи АЗС или жми F!'; hint.classList.remove('hidden'); }
+        else if (stopNear) { hint.textContent = `Остановка «${stopNear.name}» • E — автобус (1 BYN)`; hint.classList.remove('hidden'); }
+        else if (busNear) { hint.textContent = `F — сесть в ${busNear.modelName} (1 BYN)`; hint.classList.remove('hidden'); }
         else if (placeNear && placeNear.kind === 'shop' && !currentCar) { hint.textContent = `E — зайти в ${placeNear.name}`; hint.classList.remove('hidden'); }
         else if (placeNear && placeNear.kind === 'sto' && currentCar) { hint.textContent = `E — заехать в ${placeNear.name}`; hint.classList.remove('hidden'); }
         else if (placeNear && placeNear.kind === 'azs') { hint.textContent = `E — заправиться на ${placeNear.name}`; hint.classList.remove('hidden'); }
@@ -814,7 +1002,9 @@ async function main() {
       if (currentCar) {
         $('speed-value').textContent = Math.round(Math.abs(currentCar.speed) * 3.6);
         $('gear-badge').textContent = currentCar.isTwoWheeler ? 'E' : currentCar.gear;
-        $('fuel-text').textContent = currentCar.isTwoWheeler ? 'Электро / Педали' : `Бензин: ${Math.round(currentCar.fuel)}%`;
+        $('fuel-text').textContent = currentCar.isTwoWheeler
+          ? `${currentCar.modelName} • Электро / Педали`
+          : `${currentCar.modelName} [${currentCar.plate}] • Бензин: ${Math.round(currentCar.fuel)}%`;
         const rpmPct = Math.min(100, Math.max(10, Math.round((currentCar.rpm / 7000) * 100)));
         $('rpm-bar').style.width = `${rpmPct}%`;
         $('rpm-bar').style.background = rpmPct > 85 ? '#ff1744' : rpmPct > 65 ? '#ffd600' : '#8bc34a';

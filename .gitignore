@@ -15,3 +15,6 @@ unity/*/UserSettings/
 *.csproj
 *.sln
 
+
+build/
+*.zip

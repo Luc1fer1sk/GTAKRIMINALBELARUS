@@ -86,6 +86,9 @@ export class NPC {
     this.radius = 0.42;
     this.speed = role === 'civil' ? 1.65 + Math.random() * 0.75 : 2.1;
     this.turnTimer = 1 + Math.random() * 4;
+    this.sidewalkSide = Math.random() < 0.5 ? 1 : -1;
+    this.walkDir = Math.random() < 0.5 ? 1 : -1;
+    this.crossingTimer = 0;
     this.fleeTimer = 0;
     this.knockedTimer = 0;
     this.talking = false;
@@ -122,7 +125,7 @@ export class NPC {
     }
   }
 
-  update(dt, index, targetPos, wantedLevel) {
+  update(dt, index, targetPos, wantedLevel, trafficLights = null) {
     if (this.ridingWithPlayer) {
       this.mesh.visible = false;
       this.clearBubble();
@@ -210,16 +213,66 @@ export class NPC {
       moveSpeed = 5.1;
     } else if ((this.role === 'police' || this.role === 'military') && wantedLevel > 0 && distToPlayer < 110) {
       this.heading = Math.atan2(dxToPlayer, dzToPlayer);
-      moveSpeed = 5.6;
+      moveSpeed = 5.8;
+      if (this.role === 'police' && !this.bubble && this.chatCooldown <= 0) {
+        this.say(pick(['Стоять, милиция Барановичей!', 'Всем постам, преследую нарушителя!', 'Не двигаться, руки на капот!']), 2.8);
+        this.chatCooldown = 7;
+      }
       if (this.role === 'military' && wantedLevel >= 3) this.hostile = true;
+    } else if (this.role === 'police' && this.rivalNpc && this.rivalNpc.knockedTimer <= 0) {
+      // Мент сам бежит разнимать уличную драку!
+      const dxR = this.rivalNpc.x - this.x, dzR = this.rivalNpc.z - this.z;
+      const dR = Math.hypot(dxR, dzR);
+      this.heading = Math.atan2(dxR, dzR);
+      if (dR > 1.8 && dR < 40) {
+        moveSpeed = 5.4;
+      } else if (dR <= 1.8) {
+        this.rivalNpc.knockDown(Math.sin(this.heading) * 2.5, Math.cos(this.heading) * 2.5);
+        this.rivalNpc.rivalNpc = null;
+        this.say('Драку прекратили! Оформляю хулиганку!', 3.0);
+        this.rivalNpc = null;
+        moveSpeed = 0;
+      } else {
+        this.rivalNpc = null;
+      }
     } else if (this.fleeTimer > 0) {
       this.fleeTimer -= dt;
       moveSpeed = 5.2;
     } else {
-      this.turnTimer -= dt;
-      if (this.turnTimer <= 0) {
-        this.turnTimer = 2 + Math.random() * 5;
-        this.heading += (Math.random() - 0.5) * 1.8;
+      // Движение пешехода строго по тротуару вдоль дороги и переход по зебре на перекрёстках
+      if (this.crossingTimer > 0) this.crossingTimer -= dt;
+      const roadInfo = index.nearestRoad(this.x, this.z, 26, false);
+      if (roadInfo && roadInfo.seg && roadInfo.seg.code <= 3) {
+        const s = roadInfo.seg;
+        const dx = s.x1 - s.x0, dz = s.z1 - s.z0;
+        const l = Math.hypot(dx, dz) || 1;
+        const ux = dx / l, uz = dz / l;
+        const rx = -uz, rz = ux;
+        const t = Math.max(0, Math.min(1, ((this.x - s.x0) * dx + (this.z - s.z0) * dz) / (l * l)));
+        if (t > 0.92 && this.walkDir > 0) {
+          if (Math.random() < 0.35 && (!trafficLights || !trafficLights.shouldStop(this.x, this.z, Math.atan2(rx * -this.sidewalkSide, rz * -this.sidewalkSide)))) {
+            this.sidewalkSide *= -1;
+            this.crossingTimer = 4.2;
+          }
+          this.walkDir = -1;
+        } else if (t < 0.08 && this.walkDir < 0) {
+          if (Math.random() < 0.35 && (!trafficLights || !trafficLights.shouldStop(this.x, this.z, Math.atan2(rx * -this.sidewalkSide, rz * -this.sidewalkSide)))) {
+            this.sidewalkSide *= -1;
+            this.crossingTimer = 4.2;
+          }
+          this.walkDir = 1;
+        }
+        const sideDist = s.width / 2 + 1.55;
+        const lookT = Math.max(0, Math.min(1, t + this.walkDir * (6 / l)));
+        const gx = s.x0 + dx * lookT + rx * this.sidewalkSide * sideDist;
+        const gz = s.z0 + dz * lookT + rz * this.sidewalkSide * sideDist;
+        this.heading = Math.atan2(gx - this.x, gz - this.z);
+      } else {
+        this.turnTimer -= dt;
+        if (this.turnTimer <= 0) {
+          this.turnTimer = 2 + Math.random() * 5;
+          this.heading += (Math.random() - 0.5) * 1.8;
+        }
       }
     }
 
@@ -282,7 +335,7 @@ export class NPC {
  * 2) Сами заговаривают с игроком, реагируя на розыск, здоровье и ОПГ
  * 3) Общаются друг с другом, далёких переносим поближе
  */
-export function updateNPCSocialAndCrowd(npcs, index, px, pz, cars = [], wanted = 0, playerHp = 100) {
+export function updateNPCSocialAndCrowd(npcs, index, px, pz, cars = [], wanted = 0, playerHp = 100, cityFeed = null) {
   for (const n of npcs) {
     if (n.inOPG || n.talking) continue;
     if (Math.hypot(n.x - px, n.z - pz) > 280) {
@@ -339,8 +392,23 @@ export function updateNPCSocialAndCrowd(npcs, index, px, pz, cars = [], wanted =
       else if (n.role === 'medic' && playerHp < 75) n.say(pick(PLAYER_REMARKS.injured), 3.5);
       else if (n.inOPG) n.say(pick(PLAYER_REMARKS.opg), 3.0);
       else if (wanted > 0) n.say(pick(PLAYER_REMARKS.wanted), 3.0);
+      else if (cityFeed?.lastBreaking && Math.random() < 0.35) n.say(`Читал в Барановичи 24? ${cityFeed.lastBreaking.slice(0, 52)}...`, 3.5);
       else n.say(pick(PLAYER_REMARKS.normal), 3.5);
       n.chatCooldown = 14 + Math.random() * 10;
+    }
+  }
+
+  // Патрульные реагируют на уличные драки рядом и докладывают по рации
+  for (const cop of npcs) {
+    if (cop.role !== 'police' || cop.knockedTimer > 0 || cop.talking || cop.rivalNpc) continue;
+    if (Math.hypot(cop.x - px, cop.z - pz) > 90) continue;
+    for (const fighter of npcs) {
+      if (fighter.rivalNpc && fighter.knockedTimer <= 0 && Math.hypot(fighter.x - cop.x, fighter.z - cop.z) < 34) {
+        cop.rivalNpc = fighter;
+        cop.say('Милиция! Разойдись, щас всех в ГОВД!', 2.8);
+        if (cityFeed) cityFeed.addPost('Сводка ГОВД 102', `🚓 Патруль ППС пресёк драку в районе ${index.nearestPlace(cop.x, cop.z) || 'Центр'}.`, index.nearestPlace(cop.x, cop.z) || 'Центр', false);
+        break;
+      }
     }
   }
 
@@ -358,6 +426,7 @@ export function updateNPCSocialAndCrowd(npcs, index, px, pz, cars = [], wanted =
           a.rivalNpc = b;
           b.rivalNpc = a;
           a.say(pick(['Чё ты толкнул, черт?!', 'Ща ебало набью!']), 3.0);
+          if (cityFeed) cityFeed.reportEvent('fight', index.nearestPlace(a.x, a.z) || 'Центр', a.name);
           b.say(pick(['Сам напросился, сука!', 'Иди сюда, бля!']), 3.0);
           a.chatCooldown = 25;
           b.chatCooldown = 25;
