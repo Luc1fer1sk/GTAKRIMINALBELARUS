@@ -162,7 +162,7 @@ function ribbon(bucket, pts, offset0, offset1, y, color, heights = null) {
     if (i > 0 && i < n - 1) {
       const dx = x - pts[2 * i - 2], dz = z - pts[2 * i - 1]; const l = Math.hypot(dx, dz) || 1;
       const cos = (dx / l) * tx + (dz / l) * tz;
-      miter = Math.min(1 / Math.max(cos, 0.5), 1.6);
+      miter = Math.min(1 / Math.max(cos, 0.65), 1.35);
     }
     const nx = -tz * miter, nz = tx * miter;
     L.push([x + nx * offset0, yi, z + nz * offset0]);
@@ -180,6 +180,19 @@ function ribbon(bucket, pts, offset0, offset1, y, color, heights = null) {
     else bucket.quad(a, b, c, d, UP, color, uvs);
   }
   return { L, R };
+}
+
+// Круглая асфальтовая заглушка на стыках и перекрёстках дорог (убирает щели и углы)
+function roadCap(bucket, x, z, r, y, color) {
+  const segs = 10;
+  const c = [x, y, z];
+  for (let i = 0; i < segs; i++) {
+    const a0 = (i / segs) * Math.PI * 2;
+    const a1 = ((i + 1) / segs) * Math.PI * 2;
+    const p0 = [x + Math.cos(a0) * r, y, z + Math.sin(a0) * r];
+    const p1 = [x + Math.cos(a1) * r, y, z + Math.sin(a1) * r];
+    bucket.tri(c, p0, p1, UP, color, [x * 0.14, z * 0.14], [p0[0] * 0.14, p0[2] * 0.14], [p1[0] * 0.14, p1[2] * 0.14]);
+  }
 }
 
 // 3D мост / путепровод с плитой, перилами и бетонными опорами
@@ -881,7 +894,12 @@ export function buildCity(map, index = null) {
     if (code <= 3) {
       ribbon(b, pts, -width / 2 - 1.6, width / 2 + 1.6, ROAD_Y[code] - 0.04, rgb(0x88847d));
     }
-    ribbon(b, pts, -width / 2, width / 2, ROAD_Y[code], rgb(ROAD_COLORS[code]));
+    const rCol = rgb(ROAD_COLORS[code]);
+    ribbon(b, pts, -width / 2, width / 2, ROAD_Y[code], rCol);
+    if (code <= 3 && pts.length >= 4) {
+      roadCap(b, pts[0], pts[1], width / 2, ROAD_Y[code], rCol);
+      roadCap(b, pts[pts.length - 2], pts[pts.length - 1], width / 2, ROAD_Y[code], rCol);
+    }
     if (code <= 2 && width >= 5.5) {
       const markY = ROAD_Y[code] + 0.025;
       if (width >= 11.5) {

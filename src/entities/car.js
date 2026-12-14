@@ -471,7 +471,7 @@ export class Car {
           fwd -= 7.5 * dt;
         }
       }
-      const targetSteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+      const targetSteer = input.steerVal !== undefined ? input.steerVal : ((input.left ? 1 : 0) - (input.right ? 1 : 0));
       this.steer += (targetSteer - this.steer) * Math.min(1, dt * 7.5);
     } else {
       this.steer *= 0.88;

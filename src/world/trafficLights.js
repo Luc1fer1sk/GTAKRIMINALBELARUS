@@ -1,11 +1,10 @@
-// 3D-светофоры и зебры, выровненные строго по углу и ширине реальных дорог (не на проезжей части!)
+// 3D-светофоры и зебры: раздельные сигналы для NS и EW, выровнены строго по дорогам
 import * as THREE from 'three';
 
 export class TrafficLights {
   constructor(scene, index) {
     this.intersections = [];
 
-    // Ищем реальные перекрёстки главных дорог (code <= 2)
     const nodeRoads = new Map();
     for (const s of index.segs) {
       if (s.code > 2 || s.bridge) continue;
@@ -15,7 +14,7 @@ export class TrafficLights {
         if (Math.hypot(x, z) > 1350) continue;
         const ox = isEnd ? s.x0 : s.x1;
         const oz = isEnd ? s.z0 : s.z1;
-        const dx = ox - x, dz = oz - z; // вектор от перекрёстка наружу вдоль сегмента
+        const dx = ox - x, dz = oz - z;
         const len = Math.hypot(dx, dz);
         if (len < 6) continue;
         const k = `${Math.round(x / 3) * 3}_${Math.round(z / 3) * 3}`;
@@ -29,7 +28,7 @@ export class TrafficLights {
     poleGeo.translate(0, 2.7, 0);
     const armGeo = new THREE.CylinderGeometry(0.05, 0.06, 2.4, 6);
     armGeo.rotateZ(Math.PI / 2);
-    armGeo.translate(-1.2, 5.1, 0); // консоль вынесена над дорогой
+    armGeo.translate(-1.2, 5.1, 0);
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x373c42, metalness: 0.6, roughness: 0.4 });
     const boxGeo = new THREE.BoxGeometry(0.32, 0.92, 0.28);
     const boxMat = new THREE.MeshLambertMaterial({ color: 0x1a1c20 });
@@ -41,25 +40,31 @@ export class TrafficLights {
       if (this.intersections.some((it) => Math.hypot(it.x - node.x, it.z - node.z) < 95)) continue;
 
       const phaseOffset = (this.intersections.length * 4.3) % 24;
+      // Отдельные материалы для оси Север-Юг (NS) и Восток-Запад (EW)!
       const redMatNS = new THREE.MeshBasicMaterial({ color: 0xff1744 });
       const yelMatNS = new THREE.MeshBasicMaterial({ color: 0x332900 });
       const grnMatNS = new THREE.MeshBasicMaterial({ color: 0x003311 });
 
-      // Выбираем до 2 разных лучей перекрёстка для светофоров и зебр
+      const redMatEW = new THREE.MeshBasicMaterial({ color: 0xff1744 });
+      const yelMatEW = new THREE.MeshBasicMaterial({ color: 0x332900 });
+      const grnMatEW = new THREE.MeshBasicMaterial({ color: 0x003311 });
+
       const placedAngles = [];
       for (const arm of node.arms) {
         const ang = Math.atan2(arm.ux, arm.uz);
         if (placedAngles.some((a) => Math.abs(Math.atan2(Math.sin(a - ang), Math.cos(a - ang))) < 1.1)) continue;
         placedAngles.push(ang);
 
-        // Позиция столба: назад от центра перекрёстка на (width/2 + 4.5м) и вправо на (width/2 + 1.4м) — строго на тротуаре!
+        const isNS = Math.abs(arm.uz) >= Math.abs(arm.ux);
+        const rMat = isNS ? redMatNS : redMatEW;
+        const yMat = isNS ? yelMatNS : yelMatEW;
+        const gMat = isNS ? grnMatNS : grnMatEW;
+
         const backDist = arm.width / 2 + 4.8;
         const sideDist = arm.width / 2 + 1.4;
-        // Право относительно вектора (ux, uz) от перекрёстка — это (-uz, ux) или (uz, -ux)
         const px = node.x + arm.ux * backDist + (-arm.uz) * sideDist;
         const pz = node.z + arm.uz * backDist + (arm.ux) * sideDist;
 
-        // Если точка всё равно попала на соседний асфальт — пропускаем
         if (!index.isOnRoadOrRail(px, pz, 0.6)) {
           const g = new THREE.Group();
           g.position.set(px, 0, pz);
@@ -71,9 +76,9 @@ export class TrafficLights {
           head.position.set(-2.1, 4.9, 0);
           g.add(head);
 
-          const r = new THREE.Mesh(lensGeo, redMatNS); r.position.set(-2.1, 5.18, 0.15);
-          const y = new THREE.Mesh(lensGeo, yelMatNS); y.position.set(-2.1, 4.90, 0.15);
-          const gr = new THREE.Mesh(lensGeo, grnMatNS); gr.position.set(-2.1, 4.62, 0.15);
+          const r = new THREE.Mesh(lensGeo, rMat); r.position.set(-2.1, 5.18, 0.15);
+          const y = new THREE.Mesh(lensGeo, yMat); y.position.set(-2.1, 4.90, 0.15);
+          const gr = new THREE.Mesh(lensGeo, gMat); gr.position.set(-2.1, 4.62, 0.15);
           const r2 = r.clone(); r2.position.z = -0.15;
           const y2 = y.clone(); y2.position.z = -0.15;
           const gr2 = gr.clone(); gr2.position.z = -0.15;
@@ -82,7 +87,6 @@ export class TrafficLights {
           index.addPropCollider(px, pz, 0.3);
         }
 
-        // Пешеходная зебра ровно поперёк луча дороги
         const zx = node.x + arm.ux * (arm.width / 2 + 2.8);
         const zz = node.z + arm.uz * (arm.width / 2 + 2.8);
         const zGroup = new THREE.Group();
@@ -108,9 +112,8 @@ export class TrafficLights {
           phaseOffset,
           nsState: 'green',
           ewState: 'red',
-          redMatNS,
-          yelMatNS,
-          grnMatNS,
+          redMatNS, yelMatNS, grnMatNS,
+          redMatEW, yelMatEW, grnMatEW,
         });
       }
       if (this.intersections.length >= 28) break;
@@ -123,37 +126,33 @@ export class TrafficLights {
       const cyc = (timeSec + it.phaseOffset) % 24;
       if (cyc < 10) {
         it.nsState = 'green'; it.ewState = 'red';
-        it.redMatNS.color.setHex(0x33050a);
-        it.yelMatNS.color.setHex(0x332600);
-        it.grnMatNS.color.setHex(0x00e676);
       } else if (cyc < 12) {
         it.nsState = 'yellow'; it.ewState = 'red';
-        it.redMatNS.color.setHex(0x33050a);
-        it.yelMatNS.color.setHex(0xffd600);
-        it.grnMatNS.color.setHex(0x003314);
       } else if (cyc < 22) {
         it.nsState = 'red'; it.ewState = 'green';
-        it.redMatNS.color.setHex(0xff1744);
-        it.yelMatNS.color.setHex(0x332600);
-        it.grnMatNS.color.setHex(0x003314);
       } else {
         it.nsState = 'red'; it.ewState = 'yellow';
-        it.redMatNS.color.setHex(0xff1744);
-        it.yelMatNS.color.setHex(0xffd600);
-        it.grnMatNS.color.setHex(0x003314);
       }
+
+      it.redMatNS.color.setHex(it.nsState === 'red' ? 0xff1744 : 0x33050a);
+      it.yelMatNS.color.setHex(it.nsState === 'yellow' ? 0xffd600 : 0x332600);
+      it.grnMatNS.color.setHex(it.nsState === 'green' ? 0x00e676 : 0x003314);
+
+      it.redMatEW.color.setHex(it.ewState === 'red' ? 0xff1744 : 0x33050a);
+      it.yelMatEW.color.setHex(it.ewState === 'yellow' ? 0xffd600 : 0x332600);
+      it.grnMatEW.color.setHex(it.ewState === 'green' ? 0x00e676 : 0x003314);
     }
   }
 
   shouldStop(x, z, heading) {
     const fx = Math.sin(heading), fz = Math.cos(heading);
-    const isNS = Math.abs(fz) > Math.abs(fx);
+    const isNS = Math.abs(fz) >= Math.abs(fx);
     for (const it of this.intersections) {
       const dx = it.x - x, dz = it.z - z;
       const distSq = dx * dx + dz * dz;
-      if (distSq > 26 * 26 || distSq < 6 * 6) continue;
+      if (distSq > 24 * 24 || distSq < 5 * 5) continue;
       const dot = dx * fx + dz * fz;
-      if (dot < 5 || dot > 22) continue;
+      if (dot < 4 || dot > 20) continue;
       const st = isNS ? it.nsState : it.ewState;
       if (st !== 'green') return true;
     }

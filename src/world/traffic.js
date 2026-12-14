@@ -27,6 +27,13 @@ function buildRoadGraph(index) {
 
 let cachedGraph = null;
 
+function pickLaneOffset(width, laneIdx = 0) {
+  if (width < 5.5) return 0; // однополосная дорога — по центру
+  if (width < 11.5) return width * 0.24; // 2-полосная — центр правой полосы
+  // 4+ полос: разделяем на правый (0) и левый попутный (1) ряды!
+  return laneIdx % 2 === 0 ? width * 0.35 : width * 0.13;
+}
+
 export function spawnSpecialVehicles(scene, index, cx, cz) {
   cachedGraph = buildRoadGraph(index);
   const list = [];
@@ -39,17 +46,18 @@ export function spawnSpecialVehicles(scene, index, cx, cz) {
     const dx = edge.to.x - node.x, dz = edge.to.z - node.z;
     const l = Math.hypot(dx, dz) || 1;
     const heading = Math.atan2(dx, dz);
-    // Смещение на правую полосу
-    const laneOff = Math.min(2.4, edge.width * 0.24);
-    const rx = -dz / l, rz = dx / l; // право при взгляде вдоль (dx, dz)? проверим: (-dz, dx) — это перпендикуляр
-    const sx = node.x + rx * laneOff;
-    const sz = node.z + rz * laneOff;
+    const laneIdx = i % 2;
+    const laneOff = pickLaneOffset(edge.width, laneIdx);
+    const rx = -dz / l, rz = dx / l;
+    const sx = node.x + rx * laneOff + (dx / l) * 3;
+    const sz = node.z + rz * laneOff + (dz / l) * 3;
 
     const type = types[i % types.length];
     const car = new Car(scene, sx, sz, heading, undefined, type, true);
     car.isTraffic = true;
     car.routeNode = node;
     car.routeTarget = edge.to;
+    car.laneIdx = laneIdx;
     car.laneOff = laneOff;
     list.push(car);
   }
@@ -121,15 +129,19 @@ export function updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, n
       goalZ = targetPos.z;
       desiredSpeed = 19 + wantedLevel * 2.5;
     } else if (c.routeTarget) {
-      // Движение по дорожному графу с удержанием правой полосы
+      // Точное следование своей полосе с точкой упреждения (look-ahead 10м), без срезания углов!
       const dx = c.routeTarget.x - c.routeNode.x;
       const dz = c.routeTarget.z - c.routeNode.z;
       const l = Math.hypot(dx, dz) || 1;
-      const laneOff = c.laneOff || 1.8;
-      goalX = c.routeTarget.x + (-dz / l) * laneOff;
-      goalZ = c.routeTarget.z + (dx / l) * laneOff;
+      const ux = dx / l, uz = dz / l;
+      const laneOff = c.laneOff ?? 1.8;
+      // Проекция машины на текущий сегмент
+      const proj = (c.x - c.routeNode.x) * ux + (c.z - c.routeNode.z) * uz;
+      const look = Math.min(l, Math.max(0, proj) + 10);
+      goalX = c.routeNode.x + ux * look + (-uz) * laneOff;
+      goalZ = c.routeNode.z + uz * look + (ux) * laneOff;
 
-      if (Math.hypot(goalX - c.x, goalZ - c.z) < 7.5) {
+      if (proj >= l - 4.5) {
         const nextNode = c.routeTarget;
         const choices = nextNode.edges.filter((e) => e.to !== c.routeNode);
         const nextEdge = choices.length
@@ -137,10 +149,9 @@ export function updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, n
           : nextNode.edges[0];
         c.routeNode = nextNode;
         c.routeTarget = nextEdge.to;
-        c.laneOff = Math.min(2.4, nextEdge.width * 0.24);
+        c.laneOff = pickLaneOffset(nextEdge.width, c.laneIdx || 0);
       }
 
-      // Проверка красного светофора
       if (trafficLights && trafficLights.shouldStop(c.x, c.z, c.heading)) {
         mustStop = true;
       }
@@ -186,8 +197,7 @@ export function updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, n
       const input = {
         forward: !mustStop && spd < desiredSpeed,
         back: mustStop && spd > 1.5,
-        left: diff > 0.10,
-        right: diff < -0.10,
+        steerVal: Math.max(-1, Math.min(1, diff * 1.9)),
         handbrake: mustStop && spd <= 1.5,
       };
       c.update(dt, input, index, effects, onExplode);
