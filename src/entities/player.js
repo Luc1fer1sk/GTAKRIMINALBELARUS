@@ -425,7 +425,16 @@ export class Player {
     this.z += this.vz * dt;
 
     const floorY = index.groundHeight(this.x, this.z);
-    if (!this.grounded || this.y > floorY + 0.05) {
+    this.inWater = floorY < 0.2 && index.isInWater(this.x, this.z);
+
+    if (this.inWater) {
+      // В воде: плаваем по грудь и медленнее двигаемся
+      this.vx *= 0.85;
+      this.vz *= 0.85;
+      this.y += (-0.95 - this.y) * Math.min(1, dt * 8);
+      this.vy = 0;
+      this.grounded = true;
+    } else if (!this.grounded || this.y > floorY + 0.05) {
       this.vy -= 18 * dt;
       this.y += this.vy * dt;
       if (this.y <= floorY) {

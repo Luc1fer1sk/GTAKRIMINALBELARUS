@@ -274,6 +274,33 @@ export class DialogUI {
     if (document.pointerLockElement) document.exitPointerLock();
   }
 
+  openAZS(place, car, player) {
+    if (this.isOpen) return;
+    this.activeNpc = null;
+    const fuelText = car ? `Бензин ${Math.round(car.fuel)}%` : 'Пешком';
+    this.tree = {
+      options: [
+        {
+          label: `Заправить полный бак АИ-95 (${fuelText}) — 25 BYN`,
+          reply: !car ? 'Подъезжай на тачке, зальём до отсечки!' : (player.money >= 25 ? 'Полный бак залит, можно валить!' : 'Бабок не хватает, братан!'),
+          effect: () => { if (car && player.money >= 25) { player.money -= 25; car.fuel = 100; } },
+        },
+        {
+          label: 'Хот-дог + Кофе на заправке (+45 HP) — 14 BYN',
+          reply: player.money >= 14 ? 'Вкуснятина! Силы восстановились (+45 HP).' : 'Мало денег!',
+          effect: () => { if (player.money >= 14) { player.money -= 14; player.hp = Math.min(100, player.hp + 45); } },
+        },
+        { label: 'Уехать с заправки', reply: 'Счастливого пути!', close: true },
+      ],
+    };
+    this.nameEl.textContent = place.name;
+    this.roleEl.textContent = `АЗС БЕЛОРУСНЕФТЬ • БАЛАНС ${player.money} BYN`;
+    this.textEl.textContent = 'Добро пожаловать на Белоруснефть! Заливаем 95-й или берём хот-дог?';
+    this._renderOptions();
+    this.box.classList.remove('hidden');
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
   _renderOptions() {
     this.optsEl.innerHTML = '';
     this.tree.options.forEach((opt, idx) => {

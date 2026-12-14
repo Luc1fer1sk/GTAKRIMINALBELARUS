@@ -14,7 +14,7 @@ import { EffectsSystem } from './world/effects.js';
 import { TaxiJob } from './world/jobs.js';
 import { TrainSystem } from './world/trains.js';
 import { CityPlaces } from './world/places.js';
-import { MapRenderer } from './ui/map.js';
+import { MapRenderer, findRoadRoute } from './ui/map.js';
 import { DialogUI } from './ui/dialog.js';
 import { playToiletCutscene } from './cutscene/toiletCutscene.js';
 
@@ -163,6 +163,10 @@ async function main() {
   let arrestCooldown = 0;
   let gaiCooldown = 0;
   let opgTimer = 25;
+  let gpsPin = null;
+  let gpsRoute = null;
+  let lastDistrict = '';
+  let bannerTimer = 0;
   let toastText = '';
   let toastTimer = 0;
   const showToast = (msg, sec = 3.0) => { toastText = msg; toastTimer = sec; };
@@ -243,6 +247,15 @@ async function main() {
 
     keys.add(e.code);
     if (e.code === 'KeyF' && !paused) toggleCar();
+    if (e.code === 'KeyH' && !paused) {
+      if (player.hp >= 100) showToast('Здоровье и так 100 HP!');
+      else if (player.money < 25) showToast('На аптечку нужно 25 BYN!');
+      else {
+        player.money -= 25;
+        player.hp = Math.min(100, player.hp + 45);
+        showToast('Использована аптечка (+45 HP, -25 BYN)');
+      }
+    }
     if (e.code === 'KeyT' && !paused && currentCar) {
       if (taxi.active) {
         taxi.cancel();
@@ -261,6 +274,10 @@ async function main() {
       }
       if (pl && pl.kind === 'sto' && currentCar) {
         dialog.openSTO(pl, currentCar, player);
+        return;
+      }
+      if (pl && pl.kind === 'azs') {
+        dialog.openAZS(pl, currentCar, player);
         return;
       }
       if (!currentCar) {
@@ -287,10 +304,19 @@ async function main() {
       showBigMap = !showBigMap;
       $('bigmap').classList.toggle('hidden', !showBigMap);
       if (showBigMap) {
+        if (document.pointerLockElement) document.exitPointerLock();
         const p = activePos();
-        mapRenderer.drawBigMap($('bigmap'), p.x, p.z, map.places);
+        mapRenderer.drawBigMap($('bigmap'), p.x, p.z, map.places, gpsPin, gpsRoute);
       }
     }
+  });
+  $('bigmap').addEventListener('click', (e) => {
+    const pos = mapRenderer.worldFromCanvas(e.clientX, e.clientY, $('bigmap'));
+    const p = activePos();
+    gpsPin = pos;
+    gpsRoute = findRoadRoute(index, p.x, p.z, pos.x, pos.z);
+    mapRenderer.drawBigMap($('bigmap'), p.x, p.z, map.places, gpsPin, gpsRoute);
+    showToast(`GPS-метка поставлена (${Math.round(Math.hypot(pos.x - p.x, pos.z - p.z))} м)`, 3);
   });
   window.addEventListener('keyup', (e) => keys.delete(e.code));
   window.addEventListener('blur', () => keys.clear());
@@ -510,19 +536,27 @@ async function main() {
       }
       resolveCollisions(cars, currentCar, npcs, player, (dv) => gameState.addWanted(dv), effects);
 
-      // ГАИ следит за скоростью (> 90 км/ч) и красным светом рядом с патрулём!
-      if (currentCar && gaiCooldown <= 0) {
+      // ГАИ следит за скоростью (> 90 км/ч) и проездом на красный свет!
+      if (currentCar && !currentCar.isTwoWheeler && gaiCooldown <= 0) {
         const kmh = Math.abs(currentCar.speed) * 3.6;
-        if (kmh > 90) {
+        const ranRed = kmh > 30 && trafficLights.shouldStop(currentCar.x, currentCar.z, currentCar.heading);
+        if (kmh > 92 || ranRed) {
           for (const c of cars) {
-            if (c !== currentCar && c.type === 'police' && !c.exploded && Math.hypot(c.x - currentCar.x, c.z - currentCar.z) < 48) {
+            if (c !== currentCar && c.type === 'police' && !c.exploded && Math.hypot(c.x - currentCar.x, c.z - currentCar.z) < 55) {
               gaiCooldown = 8;
               gameState.addWanted(1);
-              showToast(`ГАИ зафиксировало превышение (${Math.round(kmh)} км/ч)! +1 ★`, 3.5);
+              showToast(ranRed ? 'ГАИ: проезд на КРАСНЫЙ свет! +1 ★' : `ГАИ: превышение (${Math.round(kmh)} км/ч)! +1 ★`, 3.5);
               break;
             }
           }
         }
+      }
+
+      // Проверка достижения GPS-метки
+      if (gpsPin && Math.hypot(targetPos.x - gpsPin.x, targetPos.z - gpsPin.z) < 14) {
+        gpsPin = null;
+        gpsRoute = null;
+        showToast('Вы прибыли к метке GPS!', 3);
       }
 
       // Такси и доход от ОПГ
@@ -603,14 +637,28 @@ async function main() {
 
     // HUD
     if (!paused || dialog.isOpen) {
-      mapRenderer.drawMinimap(mini, target.x, target.z, camYaw, 1.4, taxi.active ? { x: taxi.targetX, z: taxi.targetZ } : null);
+      const miniTarget = taxi.active
+        ? { x: taxi.targetX, z: taxi.targetZ, color: '#00e676' }
+        : gpsPin ? { x: gpsPin.x, z: gpsPin.z, color: '#e040fb' } : null;
+      mapRenderer.drawMinimap(mini, target.x, target.z, camYaw, 1.4, miniTarget, gpsRoute);
       if (toastTimer > 0) toastTimer -= dt;
+      if (bannerTimer > 0) {
+        bannerTimer -= dt;
+        if (bannerTimer <= 0) $('district-banner').classList.add('hidden');
+      }
       hudTimer -= dt;
       if (hudTimer <= 0) {
         hudTimer = 0.2;
         const road = index.nearestRoad(target.x, target.z, 30);
+        const distName = index.nearestPlace(target.x, target.z) ?? 'Центр';
+        if (distName && distName !== lastDistrict) {
+          lastDistrict = distName;
+          $('district-banner').textContent = distName;
+          $('district-banner').classList.remove('hidden');
+          bannerTimer = 3.0;
+        }
         $('street').textContent = road ? road.name : '';
-        $('district').textContent = `${index.nearestPlace(target.x, target.z) ?? ''}${map.places.length ? ', ' : ''}${map.name}`;
+        $('district').textContent = `${distName}, ${map.name}`;
 
         $('hp-bar').style.width = `${player.hp}%`;
         $('hp-bar').style.background = player.hp > 50 ? '#43a047' : player.hp > 25 ? '#fb8c00' : '#e53935';
@@ -623,17 +671,21 @@ async function main() {
         const placeNear = places.nearest(pCur.x, pCur.z, 7.5);
         const npcNear = !currentCar ? nearestNPC(3.8) : null;
         if (toastTimer > 0) { hint.textContent = toastText; hint.classList.remove('hidden'); }
+        else if (currentCar && currentCar.inWater) { hint.textContent = 'Машина тонет! Жми F, чтобы выплыть!'; hint.classList.remove('hidden'); }
+        else if (currentCar && !currentCar.isTwoWheeler && currentCar.fuel <= 0) { hint.textContent = 'Кончился бензин! Ищи АЗС или жми F!'; hint.classList.remove('hidden'); }
         else if (placeNear && placeNear.kind === 'shop' && !currentCar) { hint.textContent = `E — зайти в ${placeNear.name}`; hint.classList.remove('hidden'); }
         else if (placeNear && placeNear.kind === 'sto' && currentCar) { hint.textContent = `E — заехать в ${placeNear.name}`; hint.classList.remove('hidden'); }
+        else if (placeNear && placeNear.kind === 'azs') { hint.textContent = `E — заправиться на ${placeNear.name}`; hint.classList.remove('hidden'); }
         else if (npcNear && !dialog.isOpen) { hint.textContent = `E — поговорить с ${npcNear.name}`; hint.classList.remove('hidden'); }
-        else if (!currentCar && nearestCar(4)) { hint.textContent = 'Нажми F, чтобы угнать тачку'; hint.classList.remove('hidden'); }
-        else if (currentCar && Math.abs(currentCar.speed) <= 3 && performance.now() % 8000 < 2500) { hint.textContent = 'F — выйти из машины'; hint.classList.remove('hidden'); }
+        else if (!currentCar && nearestCar(4)) { hint.textContent = 'Нажми F, чтобы сесть'; hint.classList.remove('hidden'); }
+        else if (currentCar && Math.abs(currentCar.speed) <= 3 && performance.now() % 8000 < 2500) { hint.textContent = 'F — выйти / слезть'; hint.classList.remove('hidden'); }
         else hint.classList.add('hidden');
       }
       $('speed').classList.toggle('hidden', !currentCar);
       if (currentCar) {
         $('speed-value').textContent = Math.round(Math.abs(currentCar.speed) * 3.6);
-        $('gear-badge').textContent = currentCar.gear;
+        $('gear-badge').textContent = currentCar.isTwoWheeler ? 'E' : currentCar.gear;
+        $('fuel-text').textContent = currentCar.isTwoWheeler ? 'Электро / Педали' : `Бензин: ${Math.round(currentCar.fuel)}%`;
         const rpmPct = Math.min(100, Math.max(10, Math.round((currentCar.rpm / 7000) * 100)));
         $('rpm-bar').style.width = `${rpmPct}%`;
         $('rpm-bar').style.background = rpmPct > 85 ? '#ff1744' : rpmPct > 65 ? '#ffd600' : '#8bc34a';

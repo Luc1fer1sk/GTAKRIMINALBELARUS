@@ -10,8 +10,10 @@ export class CityIndex {
     this.roadGrid = new Map();
     this.railGrid = new Map();
     this.propGrid = new Map();
+    this.waterGrid = new Map();
     this.polys = [];
     this.props = [];
+    this.waterPolys = [];
 
     map.buildings.forEach((b) => {
       const pts = b.slice(2);
@@ -62,6 +64,34 @@ export class CityIndex {
           Math.max(pts[i], pts[i + 2]), Math.max(pts[i + 1], pts[i + 3]));
       }
     });
+
+    // водоёмы для физики воды
+    (map.water || []).forEach((pts) => {
+      let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+      for (let i = 0; i < pts.length; i += 2) {
+        minX = Math.min(minX, pts[i]); maxX = Math.max(maxX, pts[i]);
+        minZ = Math.min(minZ, pts[i + 1]); maxZ = Math.max(maxZ, pts[i + 1]);
+      }
+      const id = this.waterPolys.length;
+      this.waterPolys.push({ pts, minX, minZ, maxX, maxZ });
+      this._insertBox(this.waterGrid, id, minX, minZ, maxX, maxZ);
+    });
+  }
+
+  /** Проверяет, находится ли точка (x,z) в водоёме */
+  isInWater(x, z) {
+    for (const id of this._nearby(this.waterGrid, x, z, 2)) {
+      const p = this.waterPolys[id];
+      if (x < p.minX || x > p.maxX || z < p.minZ || z > p.maxZ) continue;
+      const pts = p.pts, n = pts.length / 2;
+      let inside = false;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const xi = pts[2 * i], zi = pts[2 * i + 1], xj = pts[2 * j], zj = pts[2 * j + 1];
+        if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+      }
+      if (inside) return true;
+    }
+    return false;
   }
 
   /** Регистрирует твёрдый объект (дерево / столб), через который нельзя проехать насквозь */

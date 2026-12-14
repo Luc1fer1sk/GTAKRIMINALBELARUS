@@ -71,6 +71,13 @@ h2 { margin: 6px 0 30px; font-weight: 400; letter-spacing: 8px; color: #8bc34a; 
 }
 #rpm-wrap { width: 170px; height: 6px; background: rgba(0,0,0,.6); margin-left: auto; margin-top: 4px; border-radius: 3px; overflow: hidden; }
 #rpm-bar { height: 100%; width: 20%; background: #8bc34a; transition: width .08s linear; }
+#fuel-text { font-size: 13px; color: #81d4fa; margin-top: 2px; }
+#district-banner {
+  position: absolute; left: 50%; top: 12%; transform: translateX(-50%);
+  font-size: 32px; font-weight: 900; letter-spacing: 3px; color: #ffd54f;
+  text-shadow: 0 3px 12px #000, 2px 2px 0 #000; text-transform: uppercase;
+  pointer-events: none; transition: opacity .4s;
+}
 #hint {
   position: absolute; left: 50%; top: 64%; transform: translateX(-50%);
   background: rgba(0,0,0,.7); padding: 8px 18px; border-radius: 4px; font-size: 18px;

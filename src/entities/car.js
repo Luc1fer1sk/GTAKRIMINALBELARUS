@@ -321,9 +321,11 @@ export class Car {
     this.sirenOn = type === 'police' || type === 'ambulance' || type === 'fire';
     this.gear = 1;
     this.rpm = 900;
+    this.fuel = 100;
     this.damage = 0;
     this.fireTimer = 0;
     this.exploded = false;
+    this.inWater = false;
     this.crash = 0;
     this.engineLevel = 0;
     this.hasNitro = false;
@@ -445,7 +447,12 @@ export class Car {
       this.rpm = 1600 + ratio * 5100;
     }
 
-    if (input) {
+    // Расход топлива при езде (у велика бесконечное)
+    if (!this.isTwoWheeler && input && input.forward && this.fuel > 0) {
+      this.fuel = Math.max(0, this.fuel - dt * (0.12 + absFwd * 0.004));
+    }
+
+    if (input && (this.isTwoWheeler || this.fuel > 0) && !this.inWater) {
       if (input.forward) {
         if (fwd < -0.5) {
           fwd += 28 * dt;
@@ -493,9 +500,18 @@ export class Car {
     this.x += this.vx * dt;
     this.z += this.vz * dt;
 
-    // Гравитация и высота мостов
+    // Гравитация, высота мостов и физика воды (машина тонет и глохнет)
     const floorY = index.groundHeight(this.x, this.z);
-    if (this.y > floorY + 0.05 || this.vy > 0) {
+    this.inWater = floorY < 0.2 && index.isInWater(this.x, this.z);
+    if (this.inWater) {
+      this.vx *= 0.88;
+      this.vz *= 0.88;
+      this.y += (-0.55 - this.y) * Math.min(1, dt * 6);
+      this.vy = 0;
+      if (!this.isTwoWheeler && this.damage < 85) {
+        this.applyDamage(dt * 30, effects);
+      }
+    } else if (this.y > floorY + 0.05 || this.vy > 0) {
       this.vy -= 18 * dt;
       this.y += this.vy * dt;
       if (this.y <= floorY) {
