@@ -101,11 +101,11 @@ async function main() {
   $('loading-text').textContent = `Строим город: ${map.buildings.length} зданий, ${map.roads.length} улиц...`;
   $('loading-bar').style.width = '75%';
   await nextFrame();
-  const cityGroup = buildCity(map);
+  const index = new CityIndex(map);
+  const cityGroup = buildCity(map, index);
   scene.add(cityGroup);
   $('loading-bar').style.width = '90%';
   await nextFrame();
-  const index = new CityIndex(map);
   const trafficLights = new TrafficLights(scene, index);
   const effects = new EffectsSystem(scene);
   const taxi = new TaxiJob(scene, index);
@@ -403,7 +403,7 @@ async function main() {
       }
       const targetPos = activePos();
       updateTrafficAI(dt, cars, currentCar, targetPos, index, scene, npcs, wanted, trafficLights, effects, handleCarExplosion);
-      updateNPCSocialAndCrowd(npcs, index, targetPos.x, targetPos.z);
+      updateNPCSocialAndCrowd(npcs, index, targetPos.x, targetPos.z, cars, wanted, player.hp);
       for (const n of npcs) n.update(dt, index, targetPos, wanted);
       resolveCollisions(cars, currentCar, npcs, player, (dv) => gameState.addWanted(dv), effects);
 

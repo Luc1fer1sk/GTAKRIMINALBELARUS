@@ -491,9 +491,14 @@ function makeGroundTexture() {
   return t;
 }
 
-// Реалистичные деревья и уличные фонари через InstancedMesh (быстро и не квадратно)
-function buildProps(map, group) {
+// Реалистичные многоярусные деревья и столбы с кронштейнами + проверка, что НЕ на дороге и НЕ в здании
+function buildProps(map, group, index) {
   const treePositions = [];
+  const canPlaceTree = (x, z) => {
+    if (index && (index.isOnRoadOrRail(x, z, 2.6) || index.resolveCircle(x, z, 0.9).hit)) return false;
+    return true;
+  };
+
   // Деревья в парках и лесополосах
   for (const g of map.green) {
     const kind = g[0];
@@ -509,13 +514,16 @@ function buildProps(map, group) {
     for (let k = 0; k < count; k++) {
       const rx = minX + hashRand(pts[0] + k * 13.7) * (maxX - minX);
       const rz = minZ + hashRand(pts[1] + k * 29.1) * (maxZ - minZ);
-      treePositions.push([rx, rz, 0.8 + hashRand(rx + rz) * 0.6]);
-      if (treePositions.length >= 2600) break;
+      if (canPlaceTree(rx, rz)) {
+        treePositions.push([rx, rz, 0.8 + hashRand(rx + rz) * 0.55]);
+        if (index) index.addPropCollider(rx, rz, 0.45);
+      }
+      if (treePositions.length >= 2400) break;
     }
-    if (treePositions.length >= 2600) break;
+    if (treePositions.length >= 2400) break;
   }
 
-  // Деревья и фонари вдоль крупных дорог
+  // Деревья и фонари строго вдоль обочин/тротуаров крупных дорог
   const lampPositions = [];
   for (let ri = 0; ri < map.roads.length; ri++) {
     const r = map.roads[ri];
@@ -529,61 +537,85 @@ function buildProps(map, group) {
       if (len < 1) continue;
       const dx = (x1 - x0) / len, dz = (z1 - z0) / len;
       const nx = -dz, nz = dx;
-      for (let s = 15; s < len - 5; s += 42) {
-        acc += 42;
+      for (let s = 15; s < len - 5; s += 44) {
+        acc += 44;
         const px = x0 + dx * s, pz = z0 + dz * s;
-        const side = (Math.floor(acc / 42) % 2 === 0) ? 1 : -1;
-        const off = width / 2 + 1.2;
+        const side = (Math.floor(acc / 44) % 2 === 0) ? 1 : -1;
+        const off = width / 2 + 1.4;
         const lx = px + nx * off * side, lz = pz + nz * off * side;
         const yaw = Math.atan2(-nx * side, -nz * side);
-        if (lampPositions.length < 1800) lampPositions.push([lx, lz, yaw]);
-        if (treePositions.length < 3500 && hashRand(lx + lz) > 0.45) {
-          treePositions.push([px + nx * (off + 2.4) * (-side), pz + nz * (off + 2.4) * (-side), 0.75 + hashRand(px) * 0.45]);
+        if (lampPositions.length < 1800 && (!index || !index.isOnRoadOrRail(lx, lz, 0.9))) {
+          lampPositions.push([lx, lz, yaw]);
+          if (index) index.addPropCollider(lx, lz, 0.35);
+        }
+        const tx = px + nx * (off + 2.8) * (-side), tz = pz + nz * (off + 2.8) * (-side);
+        if (treePositions.length < 3200 && hashRand(lx + lz) > 0.48 && canPlaceTree(tx, tz)) {
+          treePositions.push([tx, tz, 0.78 + hashRand(px) * 0.45]);
+          if (index) index.addPropCollider(tx, tz, 0.45);
         }
       }
     }
   }
 
-  // Строим деревья
+  // Строим реалистичные многоярусные деревья (ствол + 3 яруса сглаженной кроны)
   if (treePositions.length) {
-    const trunkGeo = new THREE.CylinderGeometry(0.18, 0.28, 3.2, 7);
-    trunkGeo.translate(0, 1.6, 0);
-    const trunkMat = new THREE.MeshLambertMaterial({ color: 0x5c4033 });
+    const trunkGeo = new THREE.CylinderGeometry(0.15, 0.29, 3.5, 8);
+    trunkGeo.translate(0, 1.75, 0);
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4e3629, roughness: 0.95 });
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treePositions.length);
-    trunks.castShadow = false;
 
-    const crownGeo = new THREE.IcosahedronGeometry(2.3, 1);
-    crownGeo.translate(0, 4.4, 0);
-    const crownMat = new THREE.MeshLambertMaterial({ color: 0x457532, flatShading: true });
-    const crowns = new THREE.InstancedMesh(crownGeo, crownMat, treePositions.length);
-    crowns.castShadow = false;
-    crowns.receiveShadow = false;
+    const crownMat = new THREE.MeshStandardMaterial({ color: 0x4a7c36, roughness: 0.85 });
+    const c1Geo = new THREE.SphereGeometry(1.9, 10, 8);
+    c1Geo.scale(1.15, 0.85, 1.15);
+    c1Geo.translate(0, 3.9, 0);
+    const c2Geo = new THREE.SphereGeometry(1.45, 10, 8);
+    c2Geo.translate(0.45, 4.9, 0.35);
+    const c3Geo = new THREE.SphereGeometry(1.25, 10, 8);
+    c3Geo.translate(-0.4, 5.3, -0.3);
+
+    const c1 = new THREE.InstancedMesh(c1Geo, crownMat, treePositions.length);
+    const c2 = new THREE.InstancedMesh(c2Geo, crownMat, treePositions.length);
+    const c3 = new THREE.InstancedMesh(c3Geo, crownMat, treePositions.length);
 
     const dummy = new THREE.Object3D();
-    const c = new THREE.Color();
+    const col = new THREE.Color();
     treePositions.forEach(([x, z, sc], i) => {
       dummy.position.set(x, 0, z);
       dummy.rotation.set(0, hashRand(i) * Math.PI * 2, 0);
-      dummy.scale.set(sc, sc * (0.9 + hashRand(i + 5) * 0.35), sc);
+      dummy.scale.set(sc, sc * (0.9 + hashRand(i + 5) * 0.3), sc);
       dummy.updateMatrix();
       trunks.setMatrixAt(i, dummy.matrix);
-      crowns.setMatrixAt(i, dummy.matrix);
-      c.setHSL(0.26 + (hashRand(i * 3) - 0.5) * 0.06, 0.45, 0.30 + hashRand(i * 7) * 0.12);
-      crowns.setColorAt(i, c);
+      c1.setMatrixAt(i, dummy.matrix);
+      c2.setMatrixAt(i, dummy.matrix);
+      c3.setMatrixAt(i, dummy.matrix);
+      col.setHSL(0.26 + (hashRand(i * 3) - 0.5) * 0.06, 0.44, 0.28 + hashRand(i * 7) * 0.12);
+      c1.setColorAt(i, col);
+      col.offsetHSL(0.01, 0, 0.04);
+      c2.setColorAt(i, col);
+      col.offsetHSL(-0.01, 0, 0.03);
+      c3.setColorAt(i, col);
     });
-    group.add(trunks, crowns);
+    group.add(trunks, c1, c2, c3);
   }
 
-  // Строим уличные фонари
+  // Строим реалистичные уличные фонари (цоколь + конусная опора + кронштейн + плафон)
   if (lampPositions.length) {
-    const poleGeo = new THREE.CylinderGeometry(0.08, 0.13, 6.8, 6);
-    poleGeo.translate(0, 3.4, 0);
-    const poleMat = new THREE.MeshLambertMaterial({ color: 0x4b5157 });
-    const poles = new THREE.InstancedMesh(poleGeo, poleMat, lampPositions.length);
+    const baseGeo = new THREE.CylinderGeometry(0.18, 0.22, 0.55, 8);
+    baseGeo.translate(0, 0.275, 0);
+    const poleGeo = new THREE.CylinderGeometry(0.07, 0.13, 6.9, 8);
+    poleGeo.translate(0, 3.45, 0);
+    const armGeo = new THREE.CylinderGeometry(0.04, 0.05, 1.35, 6);
+    armGeo.rotateX(Math.PI / 2 - 0.25);
+    armGeo.translate(0, 7.05, 0.62);
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x3b4046, metalness: 0.55, roughness: 0.45 });
 
-    const bulbGeo = new THREE.BoxGeometry(0.35, 0.14, 0.85);
-    bulbGeo.translate(0, 6.75, 0.4);
-    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4 });
+    const bases = new THREE.InstancedMesh(baseGeo, poleMat, lampPositions.length);
+    const poles = new THREE.InstancedMesh(poleGeo, poleMat, lampPositions.length);
+    const arms = new THREE.InstancedMesh(armGeo, poleMat, lampPositions.length);
+
+    const bulbGeo = new THREE.BoxGeometry(0.30, 0.12, 0.72);
+    bulbGeo.translate(0, 7.18, 1.18);
+    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfff5cc });
     const bulbs = new THREE.InstancedMesh(bulbGeo, bulbMat, lampPositions.length);
 
     const dummy = new THREE.Object3D();
@@ -592,14 +624,91 @@ function buildProps(map, group) {
       dummy.rotation.set(0, yaw, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
+      bases.setMatrixAt(i, dummy.matrix);
       poles.setMatrixAt(i, dummy.matrix);
+      arms.setMatrixAt(i, dummy.matrix);
       bulbs.setMatrixAt(i, dummy.matrix);
     });
-    group.add(poles, bulbs);
+    group.add(bases, poles, arms, bulbs);
   }
 }
 
-export function buildCity(map) {
+// Часть 1: Центр Барановичей — Площадь Ленина (брусчатка, фонтан, памятник), Октябрь, Горизонт
+function buildCenterDistrict(group, waterMat, index) {
+  const center = new THREE.Group();
+
+  // Площадь Ленина (167, 0): вымощенная брусчатка + гранитный фонтан + памятник
+  const sq = new THREE.Group();
+  sq.position.set(167.0, 0, 0.0);
+
+  const plaza = new THREE.Mesh(
+    new THREE.PlaneGeometry(54, 42),
+    new THREE.MeshStandardMaterial({ color: 0x9b958e, roughness: 0.92 })
+  );
+  plaza.rotation.x = -Math.PI / 2;
+  plaza.position.y = 0.06;
+  sq.add(plaza);
+
+  // Круглый фонтан с живой водой
+  const rim = new THREE.Mesh(
+    new THREE.TorusGeometry(6.5, 0.45, 10, 28),
+    new THREE.MeshStandardMaterial({ color: 0x7a4e48, roughness: 0.5 })
+  );
+  rim.rotation.x = Math.PI / 2;
+  rim.position.set(-10, 0.35, 0);
+  const fWater = new THREE.Mesh(new THREE.CircleGeometry(6.3, 24), waterMat);
+  fWater.rotation.x = -Math.PI / 2;
+  fWater.position.set(-10, 0.42, 0);
+  sq.add(rim, fWater);
+  if (index) index.addPropCollider(167.0 - 10, 0, 6.8);
+
+  // Памятник на гранитном постаменте
+  const ped = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.1, 2.5, 3.6, 8),
+    new THREE.MeshStandardMaterial({ color: 0x6e2a26, roughness: 0.45 })
+  );
+  ped.position.set(10, 1.8, 0);
+  const statue = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.48, 2.1, 6, 10),
+    new THREE.MeshStandardMaterial({ color: 0x2e2e2e, metalness: 0.65, roughness: 0.35 })
+  );
+  statue.position.set(10, 4.9, 0);
+  sq.add(ped, statue);
+  if (index) index.addPropCollider(167.0 + 10, 0, 2.5);
+
+  center.add(sq);
+
+  // Узнаваемые вывески знаковых зданий Центра: Кинотеатр «Октябрь» и Гостиница «Горизонт»
+  const makeSign = (title, sub, x, z, bg, fg) => {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = fg;
+    ctx.lineWidth = 5;
+    ctx.strokeRect(4, 4, 504, 120);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 34px Segoe UI, Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText(title, 256, 56);
+    ctx.fillStyle = fg;
+    ctx.font = 'bold 22px Segoe UI, Arial';
+    ctx.fillText(sub, 256, 98);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const board = new THREE.Mesh(new THREE.BoxGeometry(7.5, 1.9, 0.2), new THREE.MeshBasicMaterial({ map: tex }));
+    board.position.set(x, 6.0, z);
+    center.add(board);
+  };
+
+  makeSign('КИНОТЕАТР «ОКТЯБРЬ»', 'ул. Ленина, 2 • Барановичи', 333.9, 33.2, '#4a1414', '#ffd54f');
+  makeSign('ГОСТИНИЦА «ГОРИЗОНТ»', 'ул. Советская, 82', 60.1, 44.2, '#1b365d', '#81d4fa');
+
+  group.add(center);
+}
+
+export function buildCity(map, index = null) {
   const group = new THREE.Group();
   group.name = 'city';
 
@@ -753,8 +862,9 @@ export function buildCity(map) {
   roads.addTo(group);
   structures.addTo(group);
   buildings.addTo(group);
-  buildProps(map, group);
+  buildProps(map, group, index);
   buildGOVDLandmark(group);
+  buildCenterDistrict(group, waterMat, index);
   group.userData.waterMaterial = waterMat;
   return group;
 }

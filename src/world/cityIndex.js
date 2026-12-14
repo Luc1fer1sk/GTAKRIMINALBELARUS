@@ -8,7 +8,10 @@ export class CityIndex {
     this.map = map;
     this.buildingGrid = new Map();
     this.roadGrid = new Map();
+    this.railGrid = new Map();
+    this.propGrid = new Map();
     this.polys = [];
+    this.props = [];
 
     map.buildings.forEach((b) => {
       const pts = b.slice(2);
@@ -47,6 +50,47 @@ export class CityIndex {
           Math.max(pts[i], pts[i + 2]), Math.max(pts[i + 1], pts[i + 3]));
       }
     });
+
+    // ж/д пути для исключения деревьев с рельсов
+    this.railSegs = [];
+    (map.rails || []).forEach((pts) => {
+      for (let i = 0; i < pts.length - 2; i += 2) {
+        const id = this.railSegs.length;
+        this.railSegs.push({ x0: pts[i], z0: pts[i + 1], x1: pts[i + 2], z1: pts[i + 3] });
+        this._insertBox(this.railGrid, id,
+          Math.min(pts[i], pts[i + 2]), Math.min(pts[i + 1], pts[i + 3]),
+          Math.max(pts[i], pts[i + 2]), Math.max(pts[i + 1], pts[i + 3]));
+      }
+    });
+  }
+
+  /** Регистрирует твёрдый объект (дерево / столб), через который нельзя проехать насквозь */
+  addPropCollider(x, z, r) {
+    const id = this.props.length;
+    this.props.push({ x, z, r });
+    this._insertBox(this.propGrid, id, x - r, z - r, x + r, z + r);
+  }
+
+  /** Проверяет, лежит ли точка (x,z) на проезжей дороге или ж/д путях */
+  isOnRoadOrRail(x, z, margin = 1.8) {
+    for (const id of this._nearby(this.roadGrid, x, z, 14 + margin)) {
+      const s = this.segs[id];
+      if (s.code > 4) continue;
+      const dx = s.x1 - s.x0, dz = s.z1 - s.z0, l2 = dx * dx + dz * dz || 1;
+      let t = ((x - s.x0) * dx + (z - s.z0) * dz) / l2;
+      t = Math.max(0, Math.min(1, t));
+      const d = Math.hypot(x - (s.x0 + dx * t), z - (s.z0 + dz * t));
+      if (d < s.width / 2 + margin) return true;
+    }
+    for (const id of this._nearby(this.railGrid, x, z, 4 + margin)) {
+      const s = this.railSegs[id];
+      const dx = s.x1 - s.x0, dz = s.z1 - s.z0, l2 = dx * dx + dz * dz || 1;
+      let t = ((x - s.x0) * dx + (z - s.z0) * dz) / l2;
+      t = Math.max(0, Math.min(1, t));
+      const d = Math.hypot(x - (s.x0 + dx * t), z - (s.z0 + dz * t));
+      if (d < 2.2 + margin) return true;
+    }
+    return false;
   }
 
   /** Высота дороги/моста под точкой (x, z) */
@@ -127,6 +171,19 @@ export class CityIndex {
         nx /= nl; nz /= nl;
         if (inside) { nx = -nx; nz = -nz; }
         const push = inside ? d + r : r - d;
+        x += nx * push; z += nz * push;
+        hit = true; hnx = nx; hnz = nz; moved = true;
+      }
+      // Твёрдые деревья и столбы
+      for (const id of this._nearby(this.propGrid, x, z, r + 1)) {
+        const p = this.props[id];
+        const dx = x - p.x, dz = z - p.z;
+        const minD = r + p.r;
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= minD * minD || d2 < 1e-6) continue;
+        const d = Math.sqrt(d2);
+        const nx = dx / d, nz = dz / d;
+        const push = minD - d;
         x += nx * push; z += nz * push;
         hit = true; hnx = nx; hnz = nz; moved = true;
       }

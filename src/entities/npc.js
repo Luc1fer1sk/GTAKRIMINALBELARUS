@@ -19,6 +19,13 @@ const SMALL_TALK = [
   'Пацаны говорят, Мельник движ мутит.',
 ];
 
+const PLAYER_REMARKS = {
+  wanted: ['Эй, за тобой менты едут!', 'Слышь, у тебя звёзды, вали в ГОВД!', 'Опять кто-то набедокурил...'],
+  injured: ['Парень, ты весь помятый! Вызови 103!', 'Тебе бы к врачу, брат...'],
+  opg: ['Салам, босс! На районе всё чётко!', 'Данил, куда двинем сегодня?'],
+  normal: ['О, Данил Мельник! Как нога после туалета?', 'Пошли до площади Ленина прогуляемся?', 'Не гоняй по Советской, там ГАИ стоит!', 'Слышь, братан, погода сегодня топ!'],
+};
+
 function pick(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
 }
@@ -212,9 +219,13 @@ export class NPC {
   }
 }
 
-/** Проверяет встречи NPC друг с другом (диалоги на улицах) и переносит далёких поближе */
-export function updateNPCSocialAndCrowd(npcs, index, px, pz) {
-  // Перенос слишком далёких (> 420м) поближе, чтобы вокруг игрока всегда была толпа
+/**
+ * Умное поведение NPC:
+ * 1) Уклоняются и отскакивают от едущих прямо на них машин
+ * 2) Сами заговаривают с игроком, реагируя на розыск, здоровье и ОПГ
+ * 3) Общаются друг с другом, далёких переносим поближе
+ */
+export function updateNPCSocialAndCrowd(npcs, index, px, pz, cars = [], wanted = 0, playerHp = 100) {
   for (const n of npcs) {
     if (n.inOPG || n.talking) continue;
     if (Math.hypot(n.x - px, n.z - pz) > 420) {
@@ -222,6 +233,46 @@ export function updateNPCSocialAndCrowd(npcs, index, px, pz) {
       const dist = 70 + Math.random() * 170;
       const res = index.resolveCircle(px + Math.cos(ang) * dist, pz + Math.sin(ang) * dist, 0.8);
       n.x = res.x; n.z = res.z;
+    }
+  }
+
+  // Уклонение от машин + спонтанные реплики в адрес игрока
+  for (const n of npcs) {
+    if (n.knockedTimer > 0 || n.talking) continue;
+    const distP = Math.hypot(n.x - px, n.z - pz);
+
+    // Проверка приближающейся машины (в радиусе 10м)
+    if (distP < 90) {
+      for (const c of cars) {
+        const spd = Math.hypot(c.vx, c.vz);
+        if (spd < 3.5) continue;
+        const dx = n.x - c.x, dz = n.z - c.z;
+        if (dx * dx + dz * dz > 11 * 11) continue;
+        const dot = dx * c.vx + dz * c.vz;
+        if (dot > 0) {
+          // Отскакиваем перпендикулярно движению машины!
+          const nx = -c.vz, nz = c.vx;
+          const side = (dx * nx + dz * nz) >= 0 ? 1 : -1;
+          n.heading = Math.atan2(nx * side, nz * side);
+          n.fleeTimer = 1.6;
+          if (!n.bubble && n.chatCooldown <= 0) {
+            n.say(pick(['Куда прёшь?!', 'Псих за рулём!', 'Осторожнее!']), 2.2);
+            n.chatCooldown = 6;
+          }
+          break;
+        }
+      }
+    }
+
+    // NPC сами начинают разговор с игроком, когда он рядом (< 4.8 м)
+    if (distP < 4.8 && !n.bubble && n.chatCooldown <= 0 && Math.random() < 0.04) {
+      n.heading = Math.atan2(px - n.x, pz - n.z);
+      if (n.role === 'police' && wanted > 0) n.say(pick(PLAYER_REMARKS.wanted), 3.0);
+      else if (n.role === 'medic' && playerHp < 75) n.say(pick(PLAYER_REMARKS.injured), 3.5);
+      else if (n.inOPG) n.say(pick(PLAYER_REMARKS.opg), 3.0);
+      else if (wanted > 0) n.say(pick(PLAYER_REMARKS.wanted), 3.0);
+      else n.say(pick(PLAYER_REMARKS.normal), 3.5);
+      n.chatCooldown = 14 + Math.random() * 10;
     }
   }
 
