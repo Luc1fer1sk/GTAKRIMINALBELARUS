@@ -374,6 +374,12 @@ export const GOVD_STATIONS = [
 ];
 export const GOVD_POS = GOVD_STATIONS[0];
 
+// Воинские части Барановичей (61-я истребительная авиабаза на ул. Войкова, 4 + В/ч 7404)
+export const MILITARY_BASES = [
+  { name: 'В/ч 54804 • 61-я Авиабаза (ул. Войкова, 4)', x: 1550.4, z: 1107.4, radius: 36, hasJet: true },
+  { name: 'В/ч 7404 • Закрытая территория', x: -1950.0, z: 350.0, radius: 34, hasJet: false },
+];
+
 // Анимированный шейдер реалистичной воды (волны, блики солнца, отражение неба)
 function makeWaterMaterial() {
   return new THREE.ShaderMaterial({
@@ -760,6 +766,52 @@ function buildCenterDistrict(group, waterMat, index) {
   teks.add(teksPlaza);
   center.add(teks);
   makeSign('ДК «ТЕКСТИЛЬЩИКОВ»', 'Текстильный мкр-н • ул. Кирова, 62', 1766.5, -1575.0, '#4e342e', '#ffd54f');
+
+  // --- Воинские части Барановичей (КПП, плац, вышки и памятник МиГ-29) ---
+  for (const mb of MILITARY_BASES) {
+    const bg = new THREE.Group();
+    bg.position.set(mb.x, 0, mb.z);
+    const pad = new THREE.Mesh(
+      new THREE.PlaneGeometry(58, 52),
+      new THREE.MeshStandardMaterial({ color: 0x454844, roughness: 0.92 })
+    );
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.y = 0.08;
+    bg.add(pad);
+
+    // Периметр и вышка часового
+    const fenceMat = new THREE.MeshStandardMaterial({ color: 0x3b4a2b, roughness: 0.85 });
+    for (const [fx, fz, fw, fd] of [[0, -25, 58, 0.5], [-29, 0, 0.5, 52], [29, 0, 0.5, 52]]) {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(fw, 2.8, fd), fenceMat);
+      wall.position.set(fx, 1.4, fz);
+      bg.add(wall);
+    }
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(2.4, 6.5, 2.4), fenceMat);
+    tower.position.set(25, 3.25, 22);
+    bg.add(tower);
+
+    // Памятник истребителю МиГ-29 у КПП 61-й авиабазы
+    if (mb.hasJet) {
+      const jetMat = new THREE.MeshStandardMaterial({ color: 0x7c868e, metalness: 0.65, roughness: 0.35 });
+      const ped = new THREE.Mesh(new THREE.BoxGeometry(2.5, 4.2, 4.5), new THREE.MeshStandardMaterial({ color: 0x55585c }));
+      ped.position.set(-14, 2.1, 18);
+      const jet = new THREE.Group();
+      jet.position.set(-14, 5.2, 18);
+      jet.rotation.x = -0.35;
+      const fuse = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.85, 11.5, 10), jetMat);
+      fuse.rotation.x = Math.PI / 2;
+      const wings = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.14, 3.4), jetMat);
+      wings.position.set(0, 0, -0.8);
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.0, 1.8), jetMat);
+      tail.position.set(0.8, 1.0, -4.4);
+      const tail2 = tail.clone(); tail2.position.x = -0.8;
+      jet.add(fuse, wings, tail, tail2);
+      bg.add(ped, jet);
+    }
+
+    center.add(bg);
+    makeSign('ВОИНСКАЯ ЧАСТЬ • ВХОД ЗАПРЕЩЁН', mb.name, mb.x, mb.z + 25.5, '#2b381e', '#ff5252');
+  }
 
   group.add(center);
 }

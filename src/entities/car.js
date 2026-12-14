@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
-const CAR_TYPES = ['civil', 'suv', 'van', 'police', 'ambulance', 'fire', 'bike', 'scooter'];
+const CAR_TYPES = ['civil', 'suv', 'van', 'police', 'ambulance', 'fire', 'military', 'bike', 'scooter'];
 const GLB_CACHE = {};
 
 export async function preloadCarModels() {
@@ -126,7 +126,7 @@ export function makeCarModel(color, type = 'civil', hasDriver = true) {
   root.userData.driver = driver;
   root.userData.chassis = chassis;
 
-  const rWheel = type === 'scooter' ? 0.13 : type === 'bike' ? 0.34 : (type === 'suv' || type === 'fire') ? 0.39 : 0.35;
+  const rWheel = type === 'scooter' ? 0.13 : type === 'bike' ? 0.34 : type === 'military' ? 0.44 : (type === 'suv' || type === 'fire') ? 0.39 : 0.35;
   root.userData.wheelR = rWheel;
 
   // Если .glb модель загружена — используем её!
@@ -313,8 +313,8 @@ export class Car {
     this.vx = 0; this.vy = 0; this.vz = 0;
     this.heading = heading;
     this.steer = 0;
-    this.radius = this.isTwoWheeler ? 0.72 : type === 'fire' ? 2.45 : 1.98;
-    this.mass = this.isTwoWheeler ? 0.18 : type === 'fire' ? 3.8 : (type === 'ambulance' || type === 'van') ? 2.1 : type === 'suv' ? 1.7 : 1.25;
+    this.radius = this.isTwoWheeler ? 0.72 : (type === 'fire' || type === 'military') ? 2.45 : 1.98;
+    this.mass = this.isTwoWheeler ? 0.18 : type === 'military' ? 4.4 : type === 'fire' ? 3.8 : (type === 'ambulance' || type === 'van') ? 2.1 : type === 'suv' ? 1.7 : 1.25;
     this.wheelSpin = 0;
     this.pitch = 0;
     this.roll = 0;

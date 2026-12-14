@@ -128,6 +128,15 @@ function makeClothTexture(baseHex, role) {
     g.fillStyle = '#eceff1';
     g.fillRect(0, 139, 256, 8);
     g.fillRect(0, 199, 256, 8);
+  } else if (role === 'military') {
+    // Армейский камуфляж (пятна + ремень)
+    const camCols = ['#2b381e', '#4c5b32', '#6b6543', '#232b19'];
+    for (let i = 0; i < 45; i++) {
+      g.fillStyle = camCols[i % camCols.length];
+      g.beginPath();
+      g.ellipse((i * 53) % 256, (i * 89) % 256, 22, 14, i, 0, Math.PI * 2);
+      g.fill();
+    }
   }
 
   const t = new THREE.CanvasTexture(c);
@@ -286,6 +295,11 @@ export function buildHumanMesh(opts = {}) {
     const capMed = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.15, 0.08, 12), new THREE.MeshLambertMaterial({ color: 0xfafafa }));
     capMed.position.set(0, 0.125, 0);
     headGroup.add(capMed);
+  } else if (role === 'military') {
+    const beret = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.45), new THREE.MeshLambertMaterial({ color: 0x2f3d21 }));
+    beret.position.set(0.02, 0.08, 0);
+    beret.rotation.z = -0.18;
+    headGroup.add(beret);
   } else {
     const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.158, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.46), hairMat);
     hairCap.scale.set(0.89, 1.05, 0.96);

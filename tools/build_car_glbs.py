@@ -235,6 +235,7 @@ def build_car_glb(car_type):
         "police": (0.95, 0.97, 0.99, 1.0),
         "ambulance": (0.98, 0.98, 0.98, 1.0),
         "fire": (0.80, 0.12, 0.12, 1.0),
+        "military": (0.24, 0.31, 0.17, 1.0),
     }[car_type]
 
     mats = [
@@ -261,8 +262,8 @@ def build_car_glb(car_type):
     siren0 = MeshBuilder()
     siren1 = MeshBuilder()
 
-    is_tall = car_type in ("van", "ambulance", "fire")
-    is_fire = car_type == "fire"
+    is_tall = car_type in ("van", "ambulance", "fire", "military")
+    is_fire = car_type in ("fire", "military")
     is_suv = car_type == "suv"
 
     if is_tall:
@@ -297,6 +298,10 @@ def build_car_glb(car_type):
         elif car_type == "fire":
             chrome.add_box(0, h_top + 0.10, -0.4, 0.76, 0.12, 3.8)
             siren0.add_cylinder_y(0, h_top + 0.10, z_f - 0.55, 0.15, 0.17, 0.20)
+        elif car_type == "military":
+            # Армейский тент и красная звезда на борту
+            trim.add_box(0, h_top + 0.04, -0.7, w_body - 0.04, 0.12, 3.4)
+            accent.add_box(0, 1.35, -0.7, w_body + 0.05, 0.30, 0.30)
         else:
             # Маршрутка: табличка маршрута
             trim.add_box(0, h_top - 0.16, z_f - 0.26, 0.68, 0.18, 0.06)
@@ -361,7 +366,7 @@ def build_car_glb(car_type):
         nodes.append({"name": "Siren1", "mesh": siren1, "mat": 9})
 
     # 4 раздельных колеса (для вращения и поворота передних!)
-    r_wheel = 0.39 if car_type in ("suv", "fire") else 0.35
+    r_wheel = 0.44 if car_type == "military" else (0.39 if car_type in ("suv", "fire") else 0.35)
     z_wheel = 1.65 if is_fire else (1.48 if is_tall else 1.32)
     x_wheel = 0.93 if is_tall else 0.87
     wheel_specs = [
@@ -438,7 +443,7 @@ def build_two_wheeler_glb(kind):
 
 
 if __name__ == "__main__":
-    for t in ("civil", "suv", "van", "police", "ambulance", "fire"):
+    for t in ("civil", "suv", "van", "police", "ambulance", "fire", "military"):
         build_car_glb(t)
     for t in ("bike", "scooter"):
         build_two_wheeler_glb(t)

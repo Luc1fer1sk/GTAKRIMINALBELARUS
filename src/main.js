@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { buildCity, GOVD_STATIONS } from './world/cityBuilder.js';
+import { buildCity, GOVD_STATIONS, MILITARY_BASES } from './world/cityBuilder.js';
 import { CityIndex } from './world/cityIndex.js';
 import { Car, preloadCarModels } from './entities/car.js';
 import { Player } from './entities/player.js';
@@ -157,11 +157,20 @@ async function main() {
     cars.push(new Car(scene, st.x + 8, st.z + 6, 0, undefined, 'police', false));
     npcs.push(new NPC(scene, st.x, st.z - 6, 'police'));
   }
+  // Воинские части: армейские УРАЛы и часовые
+  for (const mb of MILITARY_BASES) {
+    cars.push(new Car(scene, mb.x + 8, mb.z - 4, 0, undefined, 'military', false));
+    cars.push(new Car(scene, mb.x - 8, mb.z + 6, Math.PI / 2, undefined, 'military', false));
+    npcs.push(new NPC(scene, mb.x + 4, mb.z + 22, 'military'));
+    npcs.push(new NPC(scene, mb.x - 4, mb.z, 'military'));
+    npcs.push(new NPC(scene, mb.x + 12, mb.z - 10, 'military'));
+  }
 
   // ---------- Розыск, диалоги, задержание в ближайшем ГОВД и вызов служб ----------
   let wanted = 0;
   let arrestCooldown = 0;
   let gaiCooldown = 0;
+  let militaryCooldown = 0;
   let opgTimer = 25;
   let gpsPin = null;
   let gpsRoute = null;
@@ -512,6 +521,7 @@ async function main() {
       effects.update(dt);
       if (arrestCooldown > 0) arrestCooldown -= dt;
       if (gaiCooldown > 0) gaiCooldown -= dt;
+      if (militaryCooldown > 0) militaryCooldown -= dt;
 
       if (currentCar) {
         currentCar.update(dt, input, index, effects, handleCarExplosion);
@@ -568,6 +578,18 @@ async function main() {
               showToast(ranRed ? 'ГАИ: проезд на КРАСНЫЙ свет! +1 ★' : `ГАИ: превышение (${Math.round(kmh)} км/ч)! +1 ★`, 3.5);
               break;
             }
+          }
+        }
+      }
+
+      // Проверка проникновения на территорию воинской части (тревога + 4★!)
+      if (militaryCooldown <= 0) {
+        for (const mb of MILITARY_BASES) {
+          if (Math.hypot(targetPos.x - mb.x, targetPos.z - mb.z) < mb.radius - 8) {
+            militaryCooldown = 14;
+            if (wanted < 4) wanted = 4;
+            showToast(`ТРЕВОГА! Проникновение в ${mb.name}! (4 ★)`, 4.5);
+            break;
           }
         }
       }

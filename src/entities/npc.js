@@ -7,6 +7,7 @@ const NAMES = {
   police: ['Лейтенант Ковалёв', 'Сержант Жук', 'Капитан Савченко', 'Старшина Белов', 'Инспектор ГАИ Крот'],
   medic: ['Доктор Мороз', 'Фельдшер Ткачёва', 'Врач Соколова', 'Санитар Петрович'],
   fire: ['Спасатель Громов', 'Прапорщик Дуб', 'Боец МЧС Орлов'],
+  military: ['Рядовой Сидоров', 'Сержант Кравчук', 'Прапорщик Бойко', 'Капитан Зубков'],
   civil: ['Дядя Вася', 'Пацан Серёга', 'Студентка Алина', 'Бабушка Зина', 'Артём с Восточного', 'Виталик', 'Тётя Люда', 'Макс Боксёр', 'Жека'],
 };
 
@@ -66,7 +67,9 @@ export class NPC {
         ? { role: 'medic', topColor: 0xf4f7fa, pantsColor: 0x1e5788 }
         : role === 'fire'
           ? { role: 'fire', topColor: 0x2c3034, pantsColor: 0x23272b }
-          : {
+          : role === 'military'
+            ? { role: 'military', topColor: 0x3b4a2b, pantsColor: 0x354226 }
+            : {
               role: 'civil',
               topColor: pick(CIVIL_COLORS),
               pantsColor: pick([0x212121, 0x263238, 0x3e2723, 0x1a237e]),
@@ -205,9 +208,10 @@ export class NPC {
       // Враждебный NPC догоняет и бьёт игрока
       this.heading = Math.atan2(dxToPlayer, dzToPlayer);
       moveSpeed = 5.1;
-    } else if (this.role === 'police' && wantedLevel > 0 && distToPlayer < 110) {
+    } else if ((this.role === 'police' || this.role === 'military') && wantedLevel > 0 && distToPlayer < 110) {
       this.heading = Math.atan2(dxToPlayer, dzToPlayer);
       moveSpeed = 5.6;
+      if (this.role === 'military' && wantedLevel >= 3) this.hostile = true;
     } else if (this.fleeTimer > 0) {
       this.fleeTimer -= dt;
       moveSpeed = 5.2;
