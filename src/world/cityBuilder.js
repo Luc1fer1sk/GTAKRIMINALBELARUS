@@ -334,48 +334,53 @@ function centroid(pts) {
   return [sx / n, sz / n];
 }
 
-// Текстура фасада (256x256): швы панелей, стеклопакеты с отражением, подоконники, балконы
+// Текстура фасада (256x256): реальная фототекстура штукатурки/бетона с Poly Haven + окна с отражением
 function makeFacadeTexture() {
   const c = document.createElement('canvas');
   c.width = 256; c.height = 256;
   const g = c.getContext('2d');
-  g.fillStyle = '#efefef';
+
+  const drawOverlay = () => {
+    // межпанельные швы
+    g.fillStyle = 'rgba(0,0,0,0.14)';
+    g.fillRect(0, 0, 256, 5);
+    g.fillRect(0, 0, 4, 256);
+    // проём окна
+    g.fillStyle = '#202b36';
+    g.fillRect(54, 54, 148, 134);
+    const grad = g.createLinearGradient(0, 54, 0, 188);
+    grad.addColorStop(0, '#7ba2c7');
+    grad.addColorStop(0.6, '#48637c');
+    grad.addColorStop(1, '#263442');
+    g.fillStyle = grad;
+    g.fillRect(62, 62, 62, 118);
+    g.fillRect(132, 62, 62, 118);
+    g.fillStyle = '#f2f2f2';
+    g.fillRect(124, 54, 8, 134);
+    g.fillRect(54, 54, 148, 6);
+    g.fillStyle = '#b9bcc0';
+    g.fillRect(46, 188, 164, 10);
+    g.fillStyle = 'rgba(0,0,0,0.20)';
+    g.fillRect(48, 198, 160, 6);
+  };
+
+  g.fillStyle = '#eae8e3';
   g.fillRect(0, 0, 256, 256);
-  // фактура бетона/штукатурки
-  for (let i = 0; i < 600; i++) {
-    g.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.025)' : 'rgba(255,255,255,0.03)';
-    g.fillRect((i * 97) % 256, (i * 53) % 256, 4, 4);
-  }
-  // межпанельные швы
-  g.fillStyle = 'rgba(0,0,0,0.12)';
-  g.fillRect(0, 0, 256, 5);
-  g.fillRect(0, 0, 4, 256);
-  // проём окна
-  g.fillStyle = '#25313e';
-  g.fillRect(54, 54, 148, 134);
-  // градиент стекла (отражение неба)
-  const grad = g.createLinearGradient(0, 54, 0, 188);
-  grad.addColorStop(0, '#7ba2c7');
-  grad.addColorStop(0.6, '#48637c');
-  grad.addColorStop(1, '#2a3947');
-  g.fillStyle = grad;
-  g.fillRect(62, 62, 62, 118);
-  g.fillRect(132, 62, 62, 118);
-  // белая рама стеклопакета
-  g.fillStyle = '#f5f5f5';
-  g.fillRect(124, 54, 8, 134);
-  g.fillRect(54, 54, 148, 6);
-  // подоконник с тенью
-  g.fillStyle = '#c5c7ca';
-  g.fillRect(46, 188, 164, 10);
-  g.fillStyle = 'rgba(0,0,0,0.18)';
-  g.fillRect(48, 198, 160, 6);
+  drawOverlay();
 
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
   t.magFilter = THREE.LinearFilter;
+
+  const img = new Image();
+  img.onload = () => {
+    g.drawImage(img, 0, 0, 256, 256);
+    drawOverlay();
+    t.needsUpdate = true;
+  };
+  img.src = import.meta.env.BASE_URL + 'textures/plaster_diff.jpg';
   return t;
 }
 
@@ -676,9 +681,15 @@ function buildCenterDistrict(group, waterMat, index) {
   const sq = new THREE.Group();
   sq.position.set(167.0, 0, 0.0);
 
+  const pavingLoader = new THREE.TextureLoader();
+  const pavDiff = pavingLoader.load(import.meta.env.BASE_URL + 'textures/paving_diff.jpg');
+  const pavNor = pavingLoader.load(import.meta.env.BASE_URL + 'textures/paving_nor.jpg');
+  for (const pt of [pavDiff, pavNor]) { pt.wrapS = pt.wrapT = THREE.RepeatWrapping; pt.repeat.set(16, 12); }
+  pavDiff.colorSpace = THREE.SRGBColorSpace;
+
   const plaza = new THREE.Mesh(
     new THREE.PlaneGeometry(54, 42),
-    new THREE.MeshStandardMaterial({ color: 0x9b958e, roughness: 0.92 })
+    new THREE.MeshStandardMaterial({ map: pavDiff, normalMap: pavNor, roughness: 0.85 })
   );
   plaza.rotation.x = -Math.PI / 2;
   plaza.position.y = 0.06;
@@ -844,11 +855,13 @@ export function buildCity(map, index = null) {
     metalness: 0.05,
   });
   const facadeTex = makeFacadeTexture();
+  const plasterNor = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'textures/plaster_nor.jpg');
+  plasterNor.wrapS = plasterNor.wrapT = THREE.RepeatWrapping;
   const buildingMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     map: facadeTex,
-    bumpMap: facadeTex,
-    bumpScale: 0.06,
+    normalMap: plasterNor,
+    normalScale: new THREE.Vector2(0.45, 0.45),
     roughness: 0.72,
     metalness: 0.08,
   });

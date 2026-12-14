@@ -174,6 +174,7 @@ async function main() {
   let opgTimer = 25;
   let gpsPin = null;
   let gpsRoute = null;
+  let gpsTimer = 0;
   let lastDistrict = '';
   let bannerTimer = 0;
   let toastText = '';
@@ -322,8 +323,16 @@ async function main() {
   $('bigmap').addEventListener('click', (e) => {
     const pos = mapRenderer.worldFromCanvas(e.clientX, e.clientY, $('bigmap'));
     const p = activePos();
+    if (gpsPin && Math.hypot(pos.x - gpsPin.x, pos.z - gpsPin.z) < 110) {
+      gpsPin = null;
+      gpsRoute = null;
+      mapRenderer.drawBigMap($('bigmap'), p.x, p.z, map.places, null, null);
+      showToast('GPS-метка снята', 2);
+      return;
+    }
     gpsPin = pos;
     gpsRoute = findRoadRoute(index, p.x, p.z, pos.x, pos.z);
+    gpsTimer = 0.7;
     mapRenderer.drawBigMap($('bigmap'), p.x, p.z, map.places, gpsPin, gpsRoute);
     showToast(`GPS-метка поставлена (${Math.round(Math.hypot(pos.x - p.x, pos.z - p.z))} м)`, 3);
   });
@@ -594,11 +603,22 @@ async function main() {
         }
       }
 
-      // Проверка достижения GPS-метки
-      if (gpsPin && Math.hypot(targetPos.x - gpsPin.x, targetPos.z - gpsPin.z) < 14) {
-        gpsPin = null;
-        gpsRoute = null;
-        showToast('Вы прибыли к метке GPS!', 3);
+      // Динамический пересчёт маршрута GPS от текущей позиции игрока (как в GTA!)
+      if (gpsPin) {
+        const distToPin = Math.hypot(targetPos.x - gpsPin.x, targetPos.z - gpsPin.z);
+        if (distToPin < 14) {
+          gpsPin = null;
+          gpsRoute = null;
+          showToast('Вы прибыли к метке GPS!', 3);
+        } else {
+          gpsTimer -= dt;
+          if (gpsTimer <= 0) {
+            gpsTimer = 0.75;
+            gpsRoute = findRoadRoute(index, targetPos.x, targetPos.z, gpsPin.x, gpsPin.z);
+          } else if (gpsRoute && gpsRoute.length > 0) {
+            gpsRoute[0] = [targetPos.x, targetPos.z];
+          }
+        }
       }
 
       // Такси и доход от ОПГ
