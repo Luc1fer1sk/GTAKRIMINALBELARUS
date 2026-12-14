@@ -440,6 +440,17 @@ async function main() {
       player.y = c.y;
       player.heading = c.heading;
       c.setDriverVisible(false);
+      // Высаживаем бойцов ОПГ рядом с машиной
+      let slot = 1;
+      for (const n of npcs) {
+        if (n.ridingWithPlayer) {
+          n.ridingWithPlayer = false;
+          n.x = c.x - Math.cos(c.heading) * (1.8 + slot * 0.7);
+          n.z = c.z + Math.sin(c.heading) * (1.8 + slot * 0.7);
+          n.y = c.y;
+          slot++;
+        }
+      }
       currentCar = null;
       player.setVisible(true);
     } else {
@@ -448,7 +459,6 @@ async function main() {
         if (c.isTraffic) {
           c.isTraffic = false;
           c.dispatchTarget = null;
-          // Выкидываем водителя из машины трафика!
           npcs.push(new NPC(scene, c.x + Math.cos(c.heading) * 2.1, c.z - Math.sin(c.heading) * 2.1, c.type === 'police' ? 'police' : 'civil'));
           if (c.type === 'police') gameState.addWanted(1);
         }
@@ -456,6 +466,16 @@ async function main() {
         currentCar = c;
         player.setVisible(c.isTwoWheeler);
         camYaw = c.heading;
+        // Если машина не двухколёсная — до 3 бойцов ОПГ садятся с тобой!
+        if (!c.isTwoWheeler) {
+          let seats = 3;
+          for (const n of npcs) {
+            if (n.inOPG && n.knockedTimer <= 0 && Math.hypot(n.x - c.x, n.z - c.z) < 24 && seats > 0) {
+              n.ridingWithPlayer = true;
+              seats--;
+            }
+          }
+        }
       }
     }
   }

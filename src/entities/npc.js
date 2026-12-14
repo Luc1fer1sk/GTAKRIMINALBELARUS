@@ -87,6 +87,8 @@ export class NPC {
     this.knockedTimer = 0;
     this.talking = false;
     this.inOPG = false;
+    this.ridingWithPlayer = false;
+    this.rivalNpc = null; // с кем из NPC сейчас дерётся на улице
     this.hp = 100;
     this.hostile = false;
     this.hitCooldown = 0;
@@ -118,6 +120,13 @@ export class NPC {
   }
 
   update(dt, index, targetPos, wantedLevel) {
+    if (this.ridingWithPlayer) {
+      this.mesh.visible = false;
+      this.clearBubble();
+      return;
+    }
+    this.mesh.visible = true;
+
     if (this.knockedTimer > 0) {
       this.clearBubble();
       this.knockedTimer -= dt;
@@ -171,6 +180,26 @@ export class NPC {
       } else {
         moveSpeed = 0;
         this.heading = Math.atan2(dxToPlayer, dzToPlayer);
+      }
+    } else if (this.rivalNpc && this.rivalNpc.knockedTimer <= 0) {
+      // Уличная разборка между двумя NPC!
+      const dxR = this.rivalNpc.x - this.x, dzR = this.rivalNpc.z - this.z;
+      const dR = Math.hypot(dxR, dzR);
+      this.heading = Math.atan2(dxR, dzR);
+      if (dR > 1.5 && dR < 25) {
+        moveSpeed = 4.6;
+      } else if (dR <= 1.5) {
+        moveSpeed = 0;
+        if (this.hitCooldown <= 0) {
+          this.hitCooldown = 1.1;
+          const ko = this.rivalNpc.takeHit(22, Math.sin(this.heading) * 3, Math.cos(this.heading) * 3);
+          if (ko) {
+            this.say('Лежать, блядь!', 2.5);
+            this.rivalNpc = null;
+          }
+        }
+      } else {
+        this.rivalNpc = null;
       }
     } else if (this.hostile && distToPlayer < 45) {
       // Враждебный NPC догоняет и бьёт игрока
@@ -268,16 +297,24 @@ export function updateNPCSocialAndCrowd(npcs, index, px, pz, cars = [], wanted =
     if (n.knockedTimer > 0 || n.talking) continue;
     const distP = Math.hypot(n.x - px, n.z - pz);
 
-    // Проверка приближающейся машины (в радиусе 10м)
+    // Проверка приближающейся машины ИЛИ горящей/взорвавшейся машины (паника!)
     if (distP < 90) {
       for (const c of cars) {
-        const spd = Math.hypot(c.vx, c.vz);
-        if (spd < 3.5) continue;
         const dx = n.x - c.x, dz = n.z - c.z;
-        if (dx * dx + dz * dz > 11 * 11) continue;
+        const d2 = dx * dx + dz * dz;
+        if (c.damage >= 85 && !c.exploded && d2 < 16 * 16) {
+          n.heading = Math.atan2(dx, dz);
+          n.fleeTimer = 2.5;
+          if (!n.bubble && n.chatCooldown <= 0) {
+            n.say(pick(['Пиздец, ща рванёт!!', 'Бежим от тачки, горит!!']), 2.8);
+            n.chatCooldown = 7;
+          }
+          break;
+        }
+        const spd = Math.hypot(c.vx, c.vz);
+        if (spd < 3.5 || d2 > 11 * 11) continue;
         const dot = dx * c.vx + dz * c.vz;
         if (dot > 0) {
-          // Отскакиваем перпендикулярно движению машины!
           const nx = -c.vz, nz = c.vx;
           const side = (dx * nx + dz * nz) >= 0 ? 1 : -1;
           n.heading = Math.atan2(nx * side, nz * side);
@@ -303,19 +340,29 @@ export function updateNPCSocialAndCrowd(npcs, index, px, pz, cars = [], wanted =
     }
   }
 
-  // Случайные диалоги двух прохожих друг с другом
+  // Случайные диалоги и уличные разборки двух прохожих друг с другом
   for (let i = 0; i < npcs.length; i++) {
     const a = npcs[i];
-    if (a.role !== 'civil' || a.inOPG || a.talking || a.chatPartner || a.chatCooldown > 0 || a.knockedTimer > 0) continue;
+    if (a.role !== 'civil' || a.inOPG || a.talking || a.chatPartner || a.rivalNpc || a.chatCooldown > 0 || a.knockedTimer > 0) continue;
     if (Math.hypot(a.x - px, a.z - pz) > 55) continue;
     for (let j = i + 1; j < npcs.length; j++) {
       const b = npcs[j];
-      if (b.role !== 'civil' || b.inOPG || b.talking || b.chatPartner || b.chatCooldown > 0 || b.knockedTimer > 0) continue;
+      if (b.role !== 'civil' || b.inOPG || b.talking || b.chatPartner || b.rivalNpc || b.chatCooldown > 0 || b.knockedTimer > 0) continue;
       if (Math.hypot(a.x - b.x, a.z - b.z) < 2.6) {
-        a.chatPartner = b;
-        b.chatPartner = a;
-        a.say(pick(SMALL_TALK), 4.0);
-        b.chatTimer = 4.0;
+        if (Math.random() < 0.14) {
+          // Редкая уличная драка между двумя NPC!
+          a.rivalNpc = b;
+          b.rivalNpc = a;
+          a.say(pick(['Чё ты толкнул, черт?!', 'Ща ебало набью!']), 3.0);
+          b.say(pick(['Сам напросился, сука!', 'Иди сюда, бля!']), 3.0);
+          a.chatCooldown = 25;
+          b.chatCooldown = 25;
+        } else {
+          a.chatPartner = b;
+          b.chatPartner = a;
+          a.say(pick(SMALL_TALK), 4.0);
+          b.chatTimer = 4.0;
+        }
         break;
       }
     }
